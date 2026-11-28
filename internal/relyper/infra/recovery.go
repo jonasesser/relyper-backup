@@ -114,7 +114,44 @@ func (s *Service) appPlan(cfg *v1.Config, app *discovery.App) *v1.Plan {
 			}
 		}
 	}
+	// relyper: an app whose databases are only in database plans.
+	if sets := s.appSetPlans(cfg, s.Inventory(context.Background(), false), app); len(sets) > 0 {
+		return sets[0].plan
+	}
 	return nil
+}
+
+// appSet is a database plan that dumps servers of an app; labels are the
+// names of those servers in its manifest, by service name in the app.
+type appSet struct {
+	dbSetPlan
+	labels map[string]string
+}
+
+// appSetPlans returns the database plans that dump servers of the app.
+func (s *Service) appSetPlans(cfg *v1.Config, inv *discovery.Inventory, app *discovery.App) []appSet {
+	var out []appSet
+	for _, p := range dbSetPlans(cfg) {
+		as := appSet{dbSetPlan: p, labels: map[string]string{}}
+		for _, svc := range app.Services {
+			if svc.Database == nil {
+				continue
+			}
+			srvApp, srvName := serverOf(inv, *app, svc)
+			if len(p.selects(srvApp, srvName)) == 0 {
+				continue
+			}
+			label := app.Name + "." + svc.Name
+			if svc.Member != "" {
+				label = svc.Name // group services are named "<member>.<service>"
+			}
+			as.labels[svc.Name] = label
+		}
+		if len(as.labels) > 0 {
+			out = append(out, as)
+		}
+	}
+	return out
 }
 
 // StageAppRestore restores the latest snapshot of the app's plan into a new
@@ -157,6 +194,24 @@ func (s *Service) StageAppRestore(ctx context.Context, appID, actor string) (*St
 		}
 		dst := filepath.Join(target, filepath.FromSlash(path.Dir(clean)))
 		id, err := s.d.Orchestrator.ScheduleTask(tasks.NewOneoffRestoreTask(repo, plan.Id, 0, time.Now(), run.snapshot.Id, clean, dst), tasks.TaskPriorityInteractive)
+		if err != nil {
+			return nil, err
+		}
+		res.Operations = append(res.Operations, id)
+		res.Paths = append(res.Paths, clean)
+	}
+	// relyper: the dumps of database plans that hold the app's databases.
+	for _, as := range s.appSetPlans(cfg, s.Inventory(ctx, false), app) {
+		if as.plan.Id == plan.Id {
+			continue
+		}
+		r := s.planRun(cfg, as.plan.Id)
+		srepo, err := s.d.Orchestrator.GetRepo(as.plan.Repo)
+		if r.snapshot == nil || err != nil {
+			continue
+		}
+		clean := path.Clean(dbdump.Dir(as.dir, as.key))
+		id, err := s.d.Orchestrator.ScheduleTask(tasks.NewOneoffRestoreTask(srepo, as.plan.Id, 0, time.Now(), r.snapshot.Id, clean, filepath.Join(target, filepath.FromSlash(path.Dir(clean)))), tasks.TaskPriorityInteractive)
 		if err != nil {
 			return nil, err
 		}
@@ -276,10 +331,19 @@ func (s *Service) AppRecoveryGuide(ctx context.Context, appID, staging string) (
 		})
 	}
 
+	cfg, _ := s.cfg()
+	ownDumps := false
+	for _, p := range cfg.GetPlans() {
+		if a, _ := HookApp(p); a == app.ID {
+			ownDumps = true
+		}
+	}
+	sets := s.appSetPlans(cfg, s.Inventory(ctx, false), app)
+	ownDumps = ownDumps || len(sets) == 0 // the dumps of the app plan, as before
 	var dbs, dbStart []string
 	for _, n := range g.Order {
 		svc := byName[n]
-		if svc.Database == nil {
+		if svc.Database == nil || !ownDumps {
 			continue
 		}
 		if svc.SwarmService != "" {
@@ -297,6 +361,28 @@ func (s *Service) AppRecoveryGuide(ctx context.Context, appID, staging string) (
 			detail += " For Swarm services pass the running task container names instead of the service names (docker ps)."
 		}
 		g.Steps = append(g.Steps, GuideStep{Title: "Load the databases", Detail: detail, Commands: cmds})
+	}
+	// relyper: databases in database plans, loaded from their own dumps.
+	for _, as := range sets {
+		var args, startCmds []string
+		for _, n := range g.Order {
+			svc := byName[n]
+			label, ok := as.labels[n]
+			if !ok {
+				continue
+			}
+			if svc.SwarmService != "" {
+				startCmds = append(startCmds, "docker service scale "+shq(svc.SwarmService)+"=1")
+			} else {
+				startCmds = append(startCmds, "docker start "+shq(ctr(svc)))
+			}
+			args = append(args, shq("--service="+label), shq(label+"="+ctr(svc)))
+		}
+		dumpDir := strings.TrimRight(staging, "/") + dbdump.Dir(as.dir, as.key)
+		cmds := append(startCmds, fmt.Sprintf("sh %s/%s %s", shq(dumpDir), dbdump.RestoreScriptName, strings.Join(args, " ")))
+		g.Steps = append(g.Steps, GuideStep{Title: "Load the databases of database plan " + as.plan.Id,
+			Detail:   "Start the database containers, wait until they accept connections, then load this app's dumps from the database plan (staged together with the app). --service limits the script to this app's servers; other databases of the plan stay untouched. Single databases are loaded with their users.",
+			Commands: cmds})
 	}
 
 	var start []string

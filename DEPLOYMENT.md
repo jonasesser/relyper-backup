@@ -353,8 +353,9 @@ tables or have rights on it (PostgreSQL), have rights on it in `mysql.db`
 created in it (MongoDB). Reading password hashes needs the server's
 superuser (the dump runs as the container's root or `POSTGRES_USER`); when
 they cannot be read, the dump is made without them and the log says so.
-The recovery assistant of an app does not use database plans yet; restore
-their dumps with the `restore-databases.sh` in the snapshot.
+The recovery assistant of an app stages the dumps of its database plans
+together with the app and loads only the app's servers
+(`restore-databases.sh --service=<server>`).
 
 Read-only binds that contain the data of other apps (such as
 `/var/lib/docker/volumes` and `/etc/easypanel` of Relyper Backup itself)

@@ -128,4 +128,26 @@ func TestDatabasePlans(t *testing.T) {
 	if !slices.Contains(servers[0].Plans, "db-main") {
 		t.Errorf("whole-server plan not listed: %+v", servers[0])
 	}
+
+	// The recovery guide of an app whose databases are only in a database
+	// plan loads them from that plan's dumps, limited to its servers.
+	if pl := s.appPlan(cfg, s.inv.Find("compose:hosting")); pl == nil || pl.Id != "db-main" {
+		t.Fatalf("app plan of hosting: %v", pl)
+	}
+	g, err := s.AppRecoveryGuide(context.Background(), "compose:hosting", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cmd string
+	for _, st := range g.Steps {
+		if st.Title == "Load the databases of database plan db-main" {
+			cmd = st.Commands[len(st.Commands)-1]
+		}
+		if st.Title == "Load the databases" {
+			t.Errorf("app dump step without an app dump plan: %v", st.Commands)
+		}
+	}
+	if !strings.Contains(cmd, "dbset-main'/restore-databases.sh") || !strings.Contains(cmd, "'--service=hosting.db' 'hosting.db=db'") {
+		t.Fatalf("guide command %q (%+v)", cmd, g.Steps)
+	}
 }

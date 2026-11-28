@@ -23,7 +23,7 @@ not built yet.
 | Build without CDN at build time | done | #3 – i18n plugin vendored and checksummed |
 | Single Docker image that starts everything | done | #11 – tini, `/healthz`, HEALTHCHECK, compose file, `DEPLOYMENT.md` |
 | SFTP configuration and diagnostics | done | #12, #13 – host key confirmed by fingerprint, step-by-step test with error categories, verified against OpenSSH |
-| FTP / FTPS storage | done | #55 – guided form (rclone underneath), certificate pinning or explicit skip, connection test; tested against a pyftpdlib FTPS server, not yet against Host Europe; not in the MCP tools and the customer portal yet |
+| FTP / FTPS storage | done | #55 – guided form (rclone underneath), certificate pinning or explicit skip, connection test; works with the Host Europe backup space (FTPS, explicit TLS; confirmed by the owner); not in the MCP tools and the customer portal yet |
 | Branding | done | #14 – name, logo, favicon, About dialog with attribution |
 | Architecture docs and roadmap | done | this file, `ARCHITECTURE.md`, `SECURITY.md`, `MCP.md`, `DISASTER-RECOVERY.md` |
 
@@ -75,6 +75,7 @@ Details: `MCP.md`.
 | Consistent dumps with the databases' own tools | done | #20 – `relyper-dbdump`, run as a hook right before each backup; passwords stay inside the database container |
 | Dump manifest with checksums and counts | done | #20 |
 | Restore verification in a throwaway container | done | #20, #21 – from the snapshot, compares tables/collections/keys |
+| Per-database selection and database plans | done | #53, #73, #74 – servers listed with their databases (size, users, apps that use them); database plans from single databases or whole servers, freely grouped; single databases dumped with their users (password hashes, rights); app recovery loads them; works through the Docker guard |
 | Other engines (SQLite inside app volumes, MSSQL, …) | open | SQLite files are backed up as files; no consistency guarantee |
 
 ## Phase 5 – Disaster recovery (done)
@@ -135,10 +136,10 @@ What `docs/CONCEPT.md` asks for and is not (fully) built yet, by section:
 | 5 MCP | All concept tools exist (#26). `stop_container`, `restart_container` and `overwrite_existing_files` are restricted and need approval. |
 | 6 Docker | Networks, ports, restart policies, resource limits, dependencies and data classes are reported (#26). |
 | 7 Easypanel | Detected from Docker metadata and paths only, not verified on a real server; no Easypanel API; domains, routing, environment variables and certificates are not read. |
-| 8 Databases | Whole-server dumps only (pg_dumpall, all MySQL/MariaDB databases); no per-database selection; no explicit connection validation step; version compatibility is reported only as the image used for the dump. MongoDB is supported in addition. |
+| 8 Databases | Whole servers or single databases (#73); no explicit connection validation step beyond listing the databases; version compatibility is reported only as the image used for the dump. MySQL users with only global rights are not listed per database. MongoDB is supported in addition. |
 | 9 Coverage | Concept protection states and filters exist (#26). Item states stay more detailed underneath. |
 | 10 Repositories | No guided repository wizard beyond the upstream form, the SFTP diagnostics and the FTP / FTPS form (#55); Google Drive / Dropbox only via rclone; Host Europe not tested. |
-| 11 Setup wizard | Wizard for the whole Docker environment, all Easypanel services, Easypanel's configuration only (settings and service code without app data, #64) or selected apps with measured data size per path and shared options (#34). Granularity is the app (compose project, stack, Easypanel project); single services, directories or databases use the normal plan form. No CPU/RAM impact estimate (not measurable reliably). |
+| 11 Setup wizard | Wizard for the whole Docker environment, all Easypanel services, Easypanel's configuration only (settings and service code without app data, #64) or selected apps with measured data size per path and shared options (#34). Granularity is the app (compose project, stack, Easypanel service); "Databases only" goes down to single databases (#73); single directories use the normal plan form. No CPU/RAM impact estimate (not measurable reliably). |
 | 12 Dashboard | Health summary (#28) and notifications for success, failure, low storage, overdue plans (#27). |
 | 13 Disaster recovery | Guided app restore (staging + runbook in restore order), network dependencies in the report, self-explaining snapshots (`RESTORE.md`, `restore-databases.sh`) and the bootstrap script `relyper-recover` (#43). The final copy into production is not automated on purpose. |
 | 15 Security | Two roles for Relyper Identity users (read-only and full, #32); no finer permissions. Secrets in `config.json` are not encrypted (upstream). |

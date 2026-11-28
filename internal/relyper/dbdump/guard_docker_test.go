@@ -184,4 +184,19 @@ func TestGuardDatabasePlan(t *testing.T) {
 	if n := sh(t, "exec", "relyper-gt-mongo", "mongosh", "--quiet", "-u", "appuser", "-p", "app-pw-1", "--authenticationDatabase", "app", "--eval", `db.getSiblingDB("app").users.countDocuments()`); n != "2" {
 		t.Fatalf("appuser after restore: %q", n)
 	}
+
+	// --service limits the script to one server; --database loads one
+	// single-database dump.
+	sh(t, "exec", "relyper-gt-pg2", "psql", "-U", "app", "-d", "shop", "-c", "drop table orders")
+	out, err = exec.Command("sh", filepath.Join(dir, dbdump.RestoreScriptName), "--yes", "--service=relyper-gt.mongo", "relyper-gt.pg=relyper-gt-pg2").CombinedOutput()
+	if err != nil || strings.Contains(string(out), "relyper-gt.pg/shop: loaded") {
+		t.Fatalf("--service: %v\n%s", err, out)
+	}
+	out, err = exec.Command("sh", filepath.Join(dir, dbdump.RestoreScriptName), "--yes", "--database=relyper-gt.pg/shop", "relyper-gt.pg=relyper-gt-pg2").CombinedOutput()
+	if err != nil {
+		t.Fatalf("--database: %v\n%s", err, out)
+	}
+	if n := sh(t, "exec", "relyper-gt-pg2", "psql", "-U", "app", "-d", "shop", "-At", "-c", "select count(*) from orders"); n != "2000" {
+		t.Fatalf("orders after --database: %q", n)
+	}
 }

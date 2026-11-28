@@ -13,6 +13,8 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
   databases or whole servers, freely grouped. Single databases are dumped
   with their users (password hashes and rights) and restored with them.
   Dumps of single databases now also work through the Docker guard. (#73)
+- Recovery of an app also stages and loads the dumps of its database plans;
+  `restore-databases.sh --service=` limits the script to chosen servers. (#74)
 - "Databases only": databases can be put into shared plans (any number,
   named; the apps get the name as tag) next to plans of their own. (#72)
 - Set up backups: "Databases only" creates one dump-only plan
