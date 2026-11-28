@@ -8,6 +8,8 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
 
 ### Added
 
+- Customers without a recovery kit are warned: in the portal ("Needs
+  attention"), on the Customers page and by a weekly e-mail. (#75)
 - "Databases only" lists every database server with its databases (size,
   tables, users, apps that use them) and creates database plans from single
   databases or whole servers, freely grouped. Single databases are dumped

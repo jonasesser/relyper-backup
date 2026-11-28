@@ -42,6 +42,12 @@ const overview = {
   ],
   problems: [
     { plan: "acme-web", state: "failing", message: "The last backup failed." },
+    {
+      plan: "",
+      repo: "acme-repo",
+      state: "no_kit",
+      message: "No recovery kit yet.",
+    },
   ],
 };
 
@@ -121,6 +127,9 @@ describe("PortalApp", () => {
     );
     expect(screen.getByTestId("problems")).toHaveTextContent(
       "The last backup failed.",
+    );
+    expect(screen.getByTestId("problems")).toHaveTextContent(
+      "No recovery kitacme-repo: No recovery kit yet.",
     );
     expect(screen.queryByTestId("backup-acme-web")).toBeNull();
     expect(screen.queryByTestId("kit-acme-repo")).toBeNull();

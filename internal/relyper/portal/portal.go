@@ -349,6 +349,9 @@ func (h *Handler) overview(t *tenant.Tenant) (*Overview, error) {
 			rv.Kit = &KitView{KeyID: k.KeyID, CreatedAt: k.CreatedAt, CreatedBy: k.CreatedBy, Escrowed: k.Escrowed}
 		}
 		ov.Repos = append(ov.Repos, rv)
+		if rv.Kit == nil && h.d.Kits != nil {
+			ov.Problems = append(ov.Problems, Problem{Repo: rv.ID, State: StateNoKit, Message: NoKitMessage})
+		}
 	}
 	return ov, nil
 }

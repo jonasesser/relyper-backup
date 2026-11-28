@@ -146,6 +146,14 @@ only the key ID. Creating a new kit removes the previous customer key. On
 the customer's own storage the kit also says how to remove the server key
 to end the service.
 
+Until a repository has a kit, only this server (its key in `config.json`)
+can open the customer's backups. The portal shows "No recovery kit" under
+"Needs attention", the Customers page shows it per customer, and with
+e-mail set up the customer's recipients get a reminder a day after the
+customer was created and then once a week until every repository has a kit
+(not one of the events customers can switch off; the time of the last
+reminder is kept in `tenants.json`, so restarts do not repeat it).
+
 For your storage the kit contains no storage credentials: if customers need
 to restore without you, give them per-customer read access to their
 location (for example a separate S3 key limited to their prefix).

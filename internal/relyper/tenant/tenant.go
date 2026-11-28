@@ -93,6 +93,19 @@ type Tenant struct {
 	Kits        []Kit     `json:"kits,omitempty"`
 	Apps        []AppLink `json:"apps,omitempty"`
 	CreatedAt   time.Time `json:"createdAt"`
+	// KitReminderAt is when the last "no recovery kit" mail was sent.
+	KitReminderAt time.Time `json:"kitReminderAt,omitempty"`
+}
+
+// ReposWithoutKit lists the assigned repositories without a recovery kit.
+func (t *Tenant) ReposWithoutKit() []string {
+	var out []string
+	for _, r := range t.Repos {
+		if t.Kit(r) == nil {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // App returns the app link of a plan or nil.

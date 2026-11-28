@@ -50,6 +50,7 @@ export const stateLabel: Record<string, [string, string]> = {
   never_run: ["Not run yet", "gray"],
   disabled: ["Paused", "gray"],
   running: ["Running", "blue"],
+  no_kit: ["No recovery kit", "orange"],
 };
 
 const runColor: Record<string, string> = {
@@ -955,10 +956,15 @@ export const PortalHome = () => {
         <SectionCard title="Needs attention">
           <Stack gap={2} data-testid="problems">
             {ov.problems.map((p) => (
-              <Flex key={p.plan + p.state} gap={2} align="center" wrap="wrap">
+              <Flex
+                key={(p.plan || p.repo) + p.state}
+                gap={2}
+                align="center"
+                wrap="wrap"
+              >
                 <StateBadge state={p.state} />
                 <Text fontSize="sm">
-                  <b>{p.plan}</b>: {p.message}
+                  <b>{p.plan || p.repo}</b>: {p.message}
                 </Text>
               </Flex>
             ))}

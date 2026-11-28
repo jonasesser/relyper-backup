@@ -476,6 +476,19 @@ const TenantCard = ({
           E-mail: {(t.notify.recipients || []).join(", ") || "no recipients"} ·
           events: {(t.notify.events || []).join(", ") || "none"}
         </Text>
+        {(t.repos || []).filter(
+          (r) => !(t.kits || []).some((k) => k.repo === r),
+        ).length > 0 && (
+          <Text fontSize="sm" color="orange.600" data-testid={`no-kit-${t.id}`}>
+            No recovery kit for{" "}
+            {(t.repos || [])
+              .filter((r) => !(t.kits || []).some((k) => k.repo === r))
+              .join(", ")}
+            : only this server can open these backups. The customer creates the
+            kit in the portal; with e-mail set up, its recipients get a weekly
+            reminder.
+          </Text>
+        )}
         {(t.kits || []).length > 0 && (
           <Text fontSize="sm">
             Recovery kits:{" "}

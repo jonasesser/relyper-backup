@@ -50,7 +50,12 @@ export type RepoView = {
   kit?: KitView;
 };
 
-export type Problem = { plan: string; state: string; message: string };
+export type Problem = {
+  plan: string;
+  repo?: string;
+  state: string;
+  message: string;
+};
 
 export type TenantInfo = { id: string; name: string; escrow: boolean };
 

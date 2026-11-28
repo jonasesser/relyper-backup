@@ -98,7 +98,8 @@ func (w *Wiring) Finish(ctx context.Context, idp *identity.Service, isAdmin func
 		if u := strings.TrimRight(os.Getenv("RELYPER_PUBLIC_URL"), "/"); u != "" {
 			portalURL = u + "/#/portal"
 		}
-		w.notifier = &Notifier{Store: w.Store, Config: w.getConfig, OpLog: w.oplog, Sender: &SMTPSender{Cfg: smtpCfg}, StaleAfter: w.stale, PortalURL: portalURL}
+		w.notifier = &Notifier{Store: w.Store, Config: w.getConfig, OpLog: w.oplog, Sender: &SMTPSender{Cfg: smtpCfg}, StaleAfter: w.stale, PortalURL: portalURL,
+			KitReminders: w.Portal.Enabled && idp != nil && idp.PortalEnabled()}
 		w.notifier.Start(ctx)
 		zap.S().Infow("customer e-mail notifications enabled", "smtp_host", smtpCfg.Host, "port", smtpCfg.Port)
 	}

@@ -54,6 +54,9 @@ describe("CustomersPage", () => {
     const card = await screen.findByTestId("tenant-acme");
     expect(card).toHaveTextContent("ACME GmbH");
     expect(card).toHaveTextContent("other (repository not assigned)");
+    expect(screen.getByTestId("no-kit-acme")).toHaveTextContent(
+      "No recovery kit for acme-repo",
+    );
     expect(screen.getByTestId("customers-status")).toHaveTextContent(
       "E-mail notifications",
     );

@@ -227,6 +227,9 @@ type Notifier struct {
 	StaleAfter time.Duration
 	// PortalURL is put into mails ("open the portal"); may be empty.
 	PortalURL string
+	// KitReminders mails customers weekly while a repository has no
+	// recovery kit (only when the portal, where kits are made, is on).
+	KitReminders bool
 	Now       func() time.Time
 
 	mu    sync.Mutex
@@ -277,12 +280,14 @@ func (n *Notifier) Start(ctx context.Context) {
 		t := time.NewTicker(time.Hour)
 		defer t.Stop()
 		n.CheckStale()
+		n.CheckKits()
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-t.C:
 				n.CheckStale()
+				n.CheckKits()
 			}
 		}
 	}()
@@ -435,6 +440,49 @@ func (n *Notifier) CheckStale() {
 			body := fmt.Sprintf("Plan %s had no successful backup for more than %d hours.\n\nCustomer: %s\n", p.GetId(), int(n.StaleAfter.Hours()), t.Name)
 			n.enqueue(Mail{To: t.Notify.Recipients, Subject: "Relyper Backup: " + p.GetId() + " has no recent backup", Body: body + n.footer()})
 		}
+	}
+}
+
+// StateNoKit marks a repository without a recovery kit.
+const StateNoKit = "no_kit"
+
+// NoKitMessage explains a missing recovery kit to customers.
+const NoKitMessage = "No recovery kit yet. Without it only our server can open your backups; if that server and its configuration were lost, your backups could not be restored. An administrator of your company creates the kit under \"Storage and recovery kits\"."
+
+// Kit reminders: the first one a day after the customer was created, then
+// weekly while a repository has no kit. The time is kept in the tenant, so
+// restarts do not send it again.
+const (
+	kitGrace    = 24 * time.Hour
+	kitInterval = 7 * 24 * time.Hour
+)
+
+// CheckKits mails customers whose repositories have no recovery kit. It is
+// a safety warning and not one of the events customers can switch off.
+func (n *Notifier) CheckKits() {
+	n.init()
+	if !n.KitReminders {
+		return
+	}
+	now := n.Now()
+	for _, t := range n.Store.List() {
+		missing := t.ReposWithoutKit()
+		if t.Suspended || len(missing) == 0 || len(t.Notify.Recipients) == 0 ||
+			now.Sub(t.CreatedAt) < kitGrace || (!t.KitReminderAt.IsZero() && now.Sub(t.KitReminderAt) < kitInterval) {
+			continue
+		}
+		if _, err := n.Store.Update(t.ID, func(x *tenant.Tenant) error { x.KitReminderAt = now.UTC(); return nil }); err != nil {
+			zap.S().Warnw("kit reminder not recorded", "tenant", t.ID, "error", err)
+			continue
+		}
+		var b strings.Builder
+		fmt.Fprintf(&b, "Your backups in %s have no recovery kit yet.\n\n", strings.Join(missing, ", "))
+		b.WriteString("The recovery kit holds your own key. With it you can restore your data with the plain restic tool, also without us. ")
+		b.WriteString("Without it only our server can open your backups; if that server and its configuration were lost, your backups could not be restored.\n\n")
+		b.WriteString("An administrator of your company creates the kit in the portal under \"Storage and recovery kits\". It is shown only once: keep it in a safe place, e.g. a password manager.\n\n")
+		b.WriteString("We remind you once a week until every repository has a kit.\n")
+		fmt.Fprintf(&b, "\nCustomer: %s\n", t.Name)
+		n.enqueue(Mail{To: t.Notify.Recipients, Subject: "Relyper Backup: please create your recovery kit", Body: b.String() + n.footer()})
 	}
 }
 

@@ -80,6 +80,7 @@ type RepoView struct {
 // Problem is something the customer should know about.
 type Problem struct {
 	Plan    string `json:"plan"`
+	Repo    string `json:"repo,omitempty"`
 	State   string `json:"state"`
 	Message string `json:"message"`
 }
