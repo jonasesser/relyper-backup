@@ -365,7 +365,17 @@ func (s *Service) CreateAppPlan(ctx context.Context, req CreateAppPlanRequest, a
 			Action:     &v1.Hook_ActionCommand{ActionCommand: &v1.Hook_Command{Command: p.HookCommand}},
 		}}
 	}
-	err = s.d.Config.Transform(func(cfg *v1.Config) (*v1.Config, error) {
+	if err := s.addPlan(plan, req.RepoID); err != nil {
+		s.record(actor, "app_plan.create", "error", req.AppID+": "+err.Error())
+		return nil, err
+	}
+	s.record(actor, "app_plan.create", "ok", fmt.Sprintf("%s -> plan %s, repository %s, %d paths", req.AppID, plan.Id, req.RepoID, len(plan.Paths)))
+	return p, nil
+}
+
+// addPlan adds a new plan to the configuration.
+func (s *Service) addPlan(plan *v1.Plan, repoID string) error {
+	return s.d.Config.Transform(func(cfg *v1.Config) (*v1.Config, error) {
 		for _, x := range cfg.Plans {
 			if x.Id == plan.Id {
 				return nil, fmt.Errorf("a plan with ID %q already exists", plan.Id)
@@ -373,7 +383,7 @@ func (s *Service) CreateAppPlan(ctx context.Context, req CreateAppPlanRequest, a
 		}
 		found := false
 		for _, r := range cfg.Repos {
-			if r.Id == req.RepoID {
+			if r.Id == repoID {
 				found = true
 				if r.OriginInstanceId != "" {
 					return nil, errors.New("the repository is managed by another instance")
@@ -381,18 +391,12 @@ func (s *Service) CreateAppPlan(ctx context.Context, req CreateAppPlanRequest, a
 			}
 		}
 		if !found {
-			return nil, fmt.Errorf("repository %q not found", req.RepoID)
+			return nil, fmt.Errorf("repository %q not found", repoID)
 		}
 		cfg.Plans = append(cfg.Plans, proto.Clone(plan).(*v1.Plan))
 		cfg.Modno++
 		return cfg, nil
 	})
-	if err != nil {
-		s.record(actor, "app_plan.create", "error", req.AppID+": "+err.Error())
-		return nil, err
-	}
-	s.record(actor, "app_plan.create", "ok", fmt.Sprintf("%s -> plan %s, repository %s, %d paths", req.AppID, plan.Id, req.RepoID, len(plan.Paths)))
-	return p, nil
 }
 
 // DumpNow dumps the databases of an app into the dump directory, outside a

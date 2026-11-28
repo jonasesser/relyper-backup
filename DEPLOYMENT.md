@@ -327,17 +327,34 @@ environments are excluded everywhere in this plan. The preview shows the measure
 plans later.
 
 To start with the databases, choose "Databases only (dumps of every
-database)" in "Set up backups": one plan per app with a database server,
-named `<plan>-db`, with only the consistent dumps made right before every
-backup (and the recovery report). Choose the databases one by one or all.
-To dump several databases in one plan, add a shared plan ("Add shared
-plan", e.g. `customers`) and assign databases to it; you can create several
-shared plans next to the separate ones. The apps of a shared plan get its
-name as Relyper tag and the plan `app-group-<name>-db` dumps the databases
-of the tag group.
-SQLite databases are files in the app's data and are backed up with the app
-plan. The app plan created later dumps the databases again; delete the `-db`
-plan then or keep it for a more frequent database schedule.
+database)" in "Set up backups". It lists every database server with its
+databases: size in the server (tables and indexes; dumps are usually
+smaller), number of tables, collections or keys, the database users with
+access, and the apps whose environment points to the database (from
+`DATABASE_URL`-style variables). Tick databases and give each one a plan;
+databases with the same plan name share one database plan `db-<name>`,
+so any mix of shared and separate plans is possible ("Add plan" adds a
+name). When all databases of a server go into one plan, the plan dumps the
+whole server, also databases created later (with all users, as
+`pg_dumpall`, `--all-databases` or a full `mongodump`). Otherwise each chosen
+database is dumped on its own, together with its users, their password
+hashes and rights (PostgreSQL and MySQL/MariaDB in `*.roles.sql`, MongoDB
+inside the dump); the restore script creates missing users, which then log
+in with their old passwords. A chosen database that no longer exists fails
+the backup. Databases found on a server that no plan chooses are shown as
+unprotected in the coverage after the first dump. Redis is always dumped as
+a whole server. SQLite databases are files in the app's data and are
+backed up with the app plan. Older `<plan>-db` and `app-group-<name>-db`
+plans keep working.
+
+Limitations: the database users are those that own the database or its
+tables or have rights on it (PostgreSQL), have rights on it in `mysql.db`
+(MySQL/MariaDB; users with only global rights are not listed) or were
+created in it (MongoDB). Reading password hashes needs the server's
+superuser (the dump runs as the container's root or `POSTGRES_USER`); when
+they cannot be read, the dump is made without them and the log says so.
+The recovery assistant of an app does not use database plans yet; restore
+their dumps with the `restore-databases.sh` in the snapshot.
 
 Read-only binds that contain the data of other apps (such as
 `/var/lib/docker/volumes` and `/etc/easypanel` of Relyper Backup itself)

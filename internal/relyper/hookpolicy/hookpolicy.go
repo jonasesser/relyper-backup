@@ -27,6 +27,10 @@ const (
 // plans: relyper-dbdump dump --dir '<dir>' '<app id>'.
 var dbdumpCommand = regexp.MustCompile(`^(/[A-Za-z0-9_./-]+/)?relyper-dbdump dump --dir '/[A-Za-z0-9_./-]+' '[a-z_]+:[A-Za-z0-9][A-Za-z0-9_.-]{0,127}'$`)
 
+// dbsetCommand is the hook of a database plan: relyper-dbdump dump --dir
+// '<dir>' 'dbset:<name>' 'app|service|database'...
+var dbsetCommand = regexp.MustCompile(`^(/[A-Za-z0-9_./-]+/)?relyper-dbdump dump --dir '/[A-Za-z0-9_./-]+' 'dbset:[A-Za-z0-9][A-Za-z0-9_.-]{0,127}'( '[a-z_]+:[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\|[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\|(\*|[A-Za-z0-9_][A-Za-z0-9_.@-]{0,127})')+$`)
+
 // appexportCommand is what internal/relyper/portal writes into a customer's
 // Relyper Budget plan: relyper-appexport budget --dir '<dir>' '<user id>'.
 var appexportCommand = regexp.MustCompile(`^(/[A-Za-z0-9_./-]+/)?relyper-appexport budget --dir '/[A-Za-z0-9_./-]+' '[A-Za-z0-9_-]{1,128}'$`)
@@ -47,7 +51,7 @@ func Check(command string) error {
 	if Mode() == ModeAll {
 		return nil
 	}
-	if c := strings.TrimSpace(command); dbdumpCommand.MatchString(c) || appexportCommand.MatchString(c) {
+	if c := strings.TrimSpace(command); dbdumpCommand.MatchString(c) || dbsetCommand.MatchString(c) || appexportCommand.MatchString(c) {
 		return nil
 	}
 	return fmt.Errorf("command hook refused: RELYPER_HOOK_COMMANDS=%s allows only the relyper-dbdump command of app plans and the relyper-appexport command of customer plans", ModeDBDump)

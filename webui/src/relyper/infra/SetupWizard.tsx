@@ -19,6 +19,14 @@ import { Button } from "../../components/ui/button";
 import { Field } from "../../components/ui/field";
 import { Checkbox } from "../../components/ui/checkbox";
 import { AddRepoLink } from "./AddRepoLink";
+import { formatBytes } from "./format";
+import {
+  DatabaseSetup,
+  DbSelection,
+  initialSelection,
+  planName,
+  toChoices,
+} from "./DatabaseSetup";
 import { useConfig } from "../../app/provider";
 import {
   AppCoverage,
@@ -28,15 +36,7 @@ import {
   infraApi,
 } from "./infraApi";
 
-export const formatBytes = (n: number) => {
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  let i = 0;
-  while (n >= 1024 && i < units.length - 1) {
-    n /= 1024;
-    i++;
-  }
-  return `${n.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
-};
+export { formatBytes };
 
 const errMsg = (e: any) => e?.message || String(e);
 
@@ -76,10 +76,9 @@ export const SetupWizard = ({
   const [picked, setPicked] = useState<Record<string, boolean>>({});
   const [proposals, setProposals] = useState<SetupProposals | null>(null);
   const [include, setInclude] = useState<Record<string, boolean>>({});
-  // Databases mode: shared plans (group name) per app; "" = own plan.
-  const [groups, setGroups] = useState<string[]>([]);
-  const [groupOf, setGroupOf] = useState<Record<string, string>>({});
-  const [newGroup, setNewGroup] = useState("");
+  // Databases mode: chosen databases and their plans.
+  const [dbSel, setDbSel] = useState<DbSelection>({});
+  const [dbPlans, setDbPlans] = useState<string[]>([]);
   const [opts, setOpts] = useState<SetupOptions | null>(null);
   const [excludes, setExcludes] = useState("");
   const [repo, setRepo] = useState("");
@@ -106,6 +105,11 @@ export const SetupWizard = ({
       const inc: Record<string, boolean> = {};
       p.apps.forEach((a) => (inc[a.app] = !!a.plan && !a.existing_plan));
       setInclude(inc);
+      if (p.mode === "databases") {
+        const servers = p.servers || [];
+        setDbSel(initialSelection(servers));
+        setDbPlans([...new Set(servers.map((x) => planName(x.app_name)))]);
+      }
     } catch (e) {
       setError(errMsg(e));
     } finally {
@@ -118,17 +122,11 @@ export const SetupWizard = ({
     setBusy(true);
     setError(null);
     try {
-      const chosen = proposals.apps
-        .filter((a) => include[a.app])
-        .map((a) => a.app);
-      const shared: Record<string, string[]> = {};
-      if (proposals.mode === "databases") {
-        chosen
-          .filter((id) => groupOf[id])
-          .forEach((id) => (shared[groupOf[id]] ||= []).push(id));
-      }
+      const dbMode = proposals.mode === "databases";
       const res = await infraApi.createSetup(
-        chosen.filter((id) => !shared[groupOf[id]]),
+        dbMode
+          ? []
+          : proposals.apps.filter((a) => include[a.app]).map((a) => a.app),
         repo,
         {
           ...opts,
@@ -138,7 +136,8 @@ export const SetupWizard = ({
             .filter(Boolean),
         },
         proposals.mode,
-        Object.keys(shared).length ? shared : undefined,
+        undefined,
+        dbMode ? choices : undefined,
       );
       setResults(res);
       setProposals(null);
@@ -164,17 +163,31 @@ export const SetupWizard = ({
     </Field>
   );
 
-  const chosen = proposals?.apps.filter((a) => include[a.app]) || [];
-  const usedGroups = new Set(
-    proposals?.mode === "databases"
-      ? chosen.map((a) => groupOf[a.app]).filter(Boolean)
-      : [],
-  );
-  const planCount =
-    chosen.filter((a) => proposals?.mode !== "databases" || !groupOf[a.app])
-      .length + usedGroups.size;
-  const chosenBytes = chosen.reduce((n, a) => n + (a.size?.bytes || 0), 0);
-  const chosenComplete = chosen.every((a) => a.size?.complete);
+  const dbMode = proposals?.mode === "databases";
+  const servers = proposals?.servers || [];
+  const choices = dbMode ? toChoices(servers, dbSel) : [];
+  const chosen = dbMode
+    ? []
+    : proposals?.apps.filter((a) => include[a.app]) || [];
+  const planCount = dbMode
+    ? new Set(choices.map((c) => c.plan)).size
+    : chosen.length;
+  const chosenBytes = dbMode
+    ? Object.keys(dbSel)
+        .filter((k) => dbSel[k].on)
+        .reduce((n, k) => {
+          const [app, service, db] = k.split("|");
+          const s = servers.find((x) => x.app === app && x.service === service);
+          const b =
+            db === "*"
+              ? s?.bytes
+              : s?.databases?.find((d) => d.name === db)?.bytes;
+          return n + Math.max(b ?? 0, 0);
+        }, 0)
+    : chosen.reduce((n, a) => n + (a.size?.bytes || 0), 0);
+  const chosenComplete = dbMode
+    ? servers.every((s) => s.bytes >= 0)
+    : chosen.every((a) => a.size?.complete);
   const storage = proposals?.storage?.[repo];
 
   return (
@@ -221,10 +234,8 @@ export const SetupWizard = ({
         )}
         {scope === "databases" && (
           <Text color="fg.muted" data-testid="setup-scope-help">
-            One plan per app with a database server (PostgreSQL, MySQL, MariaDB,
-            MongoDB, Redis), named &lt;plan&gt;-db, or shared plans for any
-            selection of them: a consistent dump right before every backup,
-            nothing else. App files and SQLite files need the app plans.
+            Every database server with its databases. Choose databases and put
+            them into plans; each plan dumps them right before its backup.
           </Text>
         )}
         {scope === "apps" && (
@@ -261,224 +272,137 @@ export const SetupWizard = ({
       {proposals && opts && (
         <>
           <Stack gap={2} data-testid="setup-proposals">
-            <Text fontWeight="medium">2. Proposed plans</Text>
-            {proposals.apps.length === 0 && (
+            <Text fontWeight="medium">
+              2. {dbMode ? "Databases" : "Proposed plans"}
+            </Text>
+            {dbMode && (
+              <DatabaseSetup
+                servers={servers}
+                sel={dbSel}
+                setSel={setDbSel}
+                plans={dbPlans}
+                setPlans={setDbPlans}
+              />
+            )}
+            {!dbMode && proposals.apps.length === 0 && (
               <Text color="fg.muted">No apps found for this selection.</Text>
             )}
-            {proposals.mode === "databases" && proposals.apps.length > 1 && (
-              <Flex gap={2}>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  onClick={() => {
-                    const inc: Record<string, boolean> = {};
-                    proposals.apps.forEach(
-                      (a) => (inc[a.app] = !!a.plan && !a.existing_plan),
-                    );
-                    setInclude(inc);
-                  }}
-                >
-                  Select all
-                </Button>
-                <Button
-                  size="xs"
-                  variant="outline"
-                  onClick={() => setInclude({})}
-                >
-                  Select none
-                </Button>
-              </Flex>
-            )}
-            {proposals.mode === "databases" && (
-              <Flex
-                gap={2}
-                wrap="wrap"
-                align="center"
-                data-testid="setup-groups"
-              >
-                <Text color="fg.muted">
-                  Shared plans: one plan dumps all databases assigned to it (the
-                  apps get its name as tag).
+            {!dbMode &&
+              (proposals.notes || []).map((n) => (
+                <Text key={n} color="fg.muted">
+                  {n}
                 </Text>
-                <Input
-                  size="xs"
-                  width="160px"
-                  placeholder="name, e.g. customers"
-                  value={newGroup}
-                  onChange={(e) => setNewGroup(e.target.value)}
-                  data-testid="setup-new-group"
-                />
-                <Button
-                  size="xs"
-                  variant="outline"
-                  disabled={
-                    !/^[a-z0-9][a-z0-9_.-]{0,39}$/.test(
-                      newGroup.trim().toLowerCase().replace(/\s+/g, "-"),
-                    )
-                  }
-                  onClick={() => {
-                    const g = newGroup
-                      .trim()
-                      .toLowerCase()
-                      .replace(/\s+/g, "-");
-                    if (!groups.includes(g)) setGroups([...groups, g]);
-                    setNewGroup("");
-                  }}
-                  data-testid="setup-add-group"
+              ))}
+            {!dbMode &&
+              proposals.apps.map((a) => (
+                <Box
+                  key={a.app}
+                  borderWidth="1px"
+                  borderRadius="md"
+                  px={3}
+                  py={2}
+                  wordBreak="break-word"
                 >
-                  Add shared plan
-                </Button>
-                {groups.map((g) => (
-                  <Badge key={g} colorPalette="purple">
-                    {g}:{" "}
-                    {
-                      proposals.apps.filter(
-                        (a) => include[a.app] && groupOf[a.app] === g,
-                      ).length
-                    }
-                  </Badge>
-                ))}
-              </Flex>
-            )}
-            {(proposals.notes || []).map((n) => (
-              <Text key={n} color="fg.muted">
-                {n}
-              </Text>
-            ))}
-            {proposals.apps.map((a) => (
-              <Box
-                key={a.app}
-                borderWidth="1px"
-                borderRadius="md"
-                px={3}
-                py={2}
-                wordBreak="break-word"
-              >
-                <Flex gap={2} align="center" wrap="wrap">
-                  <Check
-                    checked={!!include[a.app]}
-                    onChange={(v) => setInclude({ ...include, [a.app]: v })}
-                    testid={`setup-include-${a.name}`}
-                  >
-                    <b>{a.name}</b>
-                  </Check>
-                  {proposals.mode === "databases" && groups.length > 0 ? (
-                    <NativeSelect.Root size="xs" width="auto">
-                      <NativeSelect.Field
-                        value={groupOf[a.app] || ""}
-                        onChange={(e) =>
-                          setGroupOf({ ...groupOf, [a.app]: e.target.value })
-                        }
-                        data-testid={`setup-group-${a.name}`}
+                  <Flex gap={2} align="center" wrap="wrap">
+                    <Check
+                      checked={!!include[a.app]}
+                      onChange={(v) => setInclude({ ...include, [a.app]: v })}
+                      testid={`setup-include-${a.name}`}
+                    >
+                      <b>{a.name}</b>
+                    </Check>
+                    {a.plan && <Badge>{a.plan.plan_id}</Badge>}
+                    {a.has_databases && (
+                      <Badge colorPalette="blue">databases</Badge>
+                    )}
+                    {a.existing_plan && (
+                      <Badge colorPalette="orange">plan exists</Badge>
+                    )}
+                    {a.size ? (
+                      <Text color="fg.muted">
+                        {a.size.complete ? "" : "at least "}
+                        {formatBytes(a.size.bytes)} in {a.size.files} files
+                      </Text>
+                    ) : null}
+                  </Flex>
+                  {a.error && <Text color="red.500">{a.error}</Text>}
+                  {a.plan?.databases && a.plan.databases.length > 0 && (
+                    <Text>Dumps: {a.plan.databases.join(", ")}</Text>
+                  )}
+                  {(a.plan?.skipped || []).map((s) => (
+                    <Text key={s} color="orange.500">
+                      Not included: {s}
+                    </Text>
+                  ))}
+                  {(a.plan?.warnings || []).map((s) => (
+                    <Text key={s} color="orange.500">
+                      {s}
+                    </Text>
+                  ))}
+                  {(a.plan?.notes || []).map((s) => (
+                    <Text key={s} color="fg.muted">
+                      {s}
+                    </Text>
+                  ))}
+                  {a.plan?.sources && a.plan.sources.length > 0 && (
+                    <details data-testid={`setup-sources-${a.name}`}>
+                      <summary style={{ cursor: "pointer" }}>
+                        Where the code comes from (
+                        {a.plan.sources.filter((x) => x.code).length} of{" "}
+                        {a.plan.sources.length} services uploaded, code backed
+                        up)
+                      </summary>
+                      <Stack gap={0.5} mt={1}>
+                        {[...a.plan.sources]
+                          .sort(
+                            (x, y) =>
+                              Number(y.code) - Number(x.code) ||
+                              x.service.localeCompare(y.service),
+                          )
+                          .map((x) => (
+                            <Flex key={x.service} gap={2} wrap="wrap">
+                              <Badge
+                                colorPalette={x.code ? "green" : "gray"}
+                                flexShrink={0}
+                              >
+                                {x.source}
+                              </Badge>
+                              <Text fontWeight="medium">{x.service}</Text>
+                              <Text color="fg.muted" minW={0}>
+                                {x.code ? "code backed up: " : "no code: "}
+                                {x.reason}
+                              </Text>
+                            </Flex>
+                          ))}
+                      </Stack>
+                    </details>
+                  )}
+                  {a.items && a.items.length > 0 && (
+                    <details>
+                      <summary style={{ cursor: "pointer" }}>
+                        What is in it ({a.items.length})
+                      </summary>
+                      <Stack
+                        gap={0.5}
+                        mt={1}
+                        data-testid={`setup-items-${a.name}`}
                       >
-                        <option value="">
-                          own plan {a.plan ? a.plan.plan_id : ""}
-                        </option>
-                        {groups.map((g) => (
-                          <option key={g} value={g}>
-                            shared plan app-group-{g}-db
-                          </option>
-                        ))}
-                      </NativeSelect.Field>
-                      <NativeSelect.Indicator />
-                    </NativeSelect.Root>
-                  ) : (
-                    a.plan && <Badge>{a.plan.plan_id}</Badge>
-                  )}
-                  {a.has_databases && (
-                    <Badge colorPalette="blue">databases</Badge>
-                  )}
-                  {a.existing_plan && (
-                    <Badge colorPalette="orange">plan exists</Badge>
-                  )}
-                  {proposals.mode === "databases" ? (
-                    <Text color="fg.muted">
-                      size known after the first dump
-                    </Text>
-                  ) : a.size ? (
-                    <Text color="fg.muted">
-                      {a.size.complete ? "" : "at least "}
-                      {formatBytes(a.size.bytes)} in {a.size.files} files
-                    </Text>
-                  ) : null}
-                </Flex>
-                {a.error && <Text color="red.500">{a.error}</Text>}
-                {a.plan?.databases && a.plan.databases.length > 0 && (
-                  <Text>Dumps: {a.plan.databases.join(", ")}</Text>
-                )}
-                {(a.plan?.skipped || []).map((s) => (
-                  <Text key={s} color="orange.500">
-                    Not included: {s}
-                  </Text>
-                ))}
-                {(a.plan?.warnings || []).map((s) => (
-                  <Text key={s} color="orange.500">
-                    {s}
-                  </Text>
-                ))}
-                {(a.plan?.notes || []).map((s) => (
-                  <Text key={s} color="fg.muted">
-                    {s}
-                  </Text>
-                ))}
-                {a.plan?.sources && a.plan.sources.length > 0 && (
-                  <details data-testid={`setup-sources-${a.name}`}>
-                    <summary style={{ cursor: "pointer" }}>
-                      Where the code comes from (
-                      {a.plan.sources.filter((x) => x.code).length} of{" "}
-                      {a.plan.sources.length} services uploaded, code backed up)
-                    </summary>
-                    <Stack gap={0.5} mt={1}>
-                      {[...a.plan.sources]
-                        .sort(
-                          (x, y) =>
-                            Number(y.code) - Number(x.code) ||
-                            x.service.localeCompare(y.service),
-                        )
-                        .map((x) => (
-                          <Flex key={x.service} gap={2} wrap="wrap">
-                            <Badge
-                              colorPalette={x.code ? "green" : "gray"}
-                              flexShrink={0}
-                            >
-                              {x.source}
-                            </Badge>
-                            <Text fontWeight="medium">{x.service}</Text>
-                            <Text color="fg.muted" minW={0}>
-                              {x.code ? "code backed up: " : "no code: "}
-                              {x.reason}
+                        {a.items.map((it) => (
+                          <Flex key={it.path} gap={2} justify="space-between">
+                            <Text minW={0} title={it.path}>
+                              {it.label}
+                            </Text>
+                            <Text color="fg.muted" flexShrink={0}>
+                              {it.complete ? "" : "≥ "}
+                              {formatBytes(it.bytes)}
                             </Text>
                           </Flex>
                         ))}
-                    </Stack>
-                  </details>
-                )}
-                {a.items && a.items.length > 0 && (
-                  <details>
-                    <summary style={{ cursor: "pointer" }}>
-                      What is in it ({a.items.length})
-                    </summary>
-                    <Stack
-                      gap={0.5}
-                      mt={1}
-                      data-testid={`setup-items-${a.name}`}
-                    >
-                      {a.items.map((it) => (
-                        <Flex key={it.path} gap={2} justify="space-between">
-                          <Text minW={0} title={it.path}>
-                            {it.label}
-                          </Text>
-                          <Text color="fg.muted" flexShrink={0}>
-                            {it.complete ? "" : "≥ "}
-                            {formatBytes(it.bytes)}
-                          </Text>
-                        </Flex>
-                      ))}
-                    </Stack>
-                  </details>
-                )}
-              </Box>
-            ))}
+                      </Stack>
+                    </details>
+                  )}
+                </Box>
+              ))}
           </Stack>
 
           <Stack gap={3}>
@@ -505,7 +429,11 @@ export const SetupWizard = ({
             )}
             <Flex gap={3} wrap="wrap">
               <Field
-                label="Apps with databases (cron)"
+                label={
+                  dbMode
+                    ? "Database plans (cron)"
+                    : "Apps with databases (cron)"
+                }
                 w={{ base: "100%", md: "220px" }}
                 helperText="Default: every 6 hours"
               >
@@ -517,19 +445,21 @@ export const SetupWizard = ({
                   }
                 />
               </Field>
-              <Field
-                label="Other apps (cron)"
-                w={{ base: "100%", md: "220px" }}
-                helperText="Default: daily at 02:30"
-              >
-                <Input
-                  size="sm"
-                  value={opts.files_cron}
-                  onChange={(e) =>
-                    setOpts({ ...opts, files_cron: e.target.value })
-                  }
-                />
-              </Field>
+              {!dbMode && (
+                <Field
+                  label="Other apps (cron)"
+                  w={{ base: "100%", md: "220px" }}
+                  helperText="Default: daily at 02:30"
+                >
+                  <Input
+                    size="sm"
+                    value={opts.files_cron}
+                    onChange={(e) =>
+                      setOpts({ ...opts, files_cron: e.target.value })
+                    }
+                  />
+                </Field>
+              )}
             </Flex>
             <Flex gap={3} wrap="wrap">
               {num("daily", "Daily")}
@@ -585,12 +515,19 @@ export const SetupWizard = ({
               </Field>
             </Flex>
             <Text color="fg.muted" data-testid="setup-estimate">
-              {proposals.mode === "databases"
-                ? "The size of the dumps is known after the first backup. "
-                : null}
-              Data to back up: {chosenComplete ? "" : "at least "}
-              {formatBytes(chosenBytes)} (measured now, before deduplication and
-              compression; database dumps not included).{" "}
+              {dbMode ? (
+                <>
+                  Chosen: {chosenComplete ? "" : "at least "}
+                  {formatBytes(chosenBytes)} in the database servers (dumps are
+                  usually smaller).{" "}
+                </>
+              ) : (
+                <>
+                  Data to back up: {chosenComplete ? "" : "at least "}
+                  {formatBytes(chosenBytes)} (measured now, before deduplication
+                  and compression; database dumps not included).{" "}
+                </>
+              )}
               {storage
                 ? `Free in ${repo}: ${formatBytes(storage.free_bytes)} of ${formatBytes(storage.total_bytes)}.`
                 : `Free storage of ${repo} has not been measured.`}{" "}
@@ -603,7 +540,7 @@ export const SetupWizard = ({
                 colorPalette="blue"
                 onClick={create}
                 loading={busy}
-                disabled={!repo || chosen.length === 0}
+                disabled={!repo || planCount === 0}
                 data-testid="setup-create"
               >
                 Create {planCount} plan{planCount === 1 ? "" : "s"}

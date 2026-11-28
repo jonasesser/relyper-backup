@@ -263,6 +263,7 @@ func (s *Service) Coverage(ctx context.Context) (*CoverageReport, error) {
 	// before each Easypanel service became its own app) also dumps the
 	// databases of its members.
 	hookMembers := map[string]map[string]bool{}
+	sets := dbSetPlans(cfg)
 	for _, p := range cfg.Plans {
 		if id, _ := HookApp(p); id != "" && hookMembers[id] == nil {
 			hookMembers[id] = map[string]bool{id: true}
@@ -332,6 +333,18 @@ func (s *Service) Coverage(ctx context.Context) (*CoverageReport, error) {
 					}
 					item = mergeItem(item, s.evaluate(cfg, runs, dumpPlans, dir, now))
 					item.Path = dir
+				}
+				// relyper: database plans that choose this server or some
+				// of its databases.
+				srvApp, srvName := serverOf(inv, app, svc)
+				base := CoverageItem{Service: svc.Name, Kind: "database", Name: svc.Database.Engine}
+				if set, missing := s.setCoverage(cfg, runs, sets, srvApp, srvName, base, now); set != nil {
+					if len(dumpPlans) == 0 || stateRank[set.State] < stateRank[item.State] {
+						item = *set
+					}
+					if len(dumpPlans) == 0 {
+						ac.Items = append(ac.Items, missing...)
+					}
 				}
 				dbState = item.State
 				ac.Items = append(ac.Items, item)
@@ -696,6 +709,9 @@ func (s *Service) configItems(cfg *v1.Config, runs map[string]planRun, inv *disc
 				(easypanelApp && planCoversEasypanelSettings(pl, inv)) // the Easypanel plan restores all its services
 			for _, it := range append(items, out...) {
 				if it.Path != "" && it.Kind != "database" && planCovers(pl, it.Path) {
+					mine = true
+				}
+				if it.Kind == "database" && it.Plan == pl.Id { // relyper: database plans
 					mine = true
 				}
 			}

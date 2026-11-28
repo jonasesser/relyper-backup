@@ -226,6 +226,22 @@ func TestDumpExec(t *testing.T) {
 	if _, ok := sent["Env"]; ok || sent["User"] != nil || len(sent) != 3 {
 		t.Fatalf("guard forwarded unexpected fields: %v", sent)
 	}
+	// A single database is named in RELYPER_DB, only for the per-database
+	// dump script and only with a plain name.
+	dumpDB := p.DatabaseScripts[0]
+	if code, body := do(t, srv, "POST", "/containers/pg/exec", execBody(dumpDB, "RELYPER_DB=shop_1")); code != http.StatusCreated {
+		t.Fatalf("single database dump refused: %d %s", code, body)
+	}
+	for i, b := range []map[string]any{
+		execBody(dumpDB, "RELYPER_DB=--file=/etc/passwd"),
+		execBody(dumpDB, "RELYPER_DB=a'b"),
+		execBody(dumpDB, "RELYPER_DB=shop", "PGHOST=evil"),
+		execBody(p.Source[0], "RELYPER_DB=shop"),
+	} {
+		if code, body := do(t, srv, "POST", "/containers/pg/exec", b); code != 403 {
+			t.Errorf("bad single database exec %d: %d %s", i, code, body)
+		}
+	}
 	if code, body := do(t, srv, "POST", "/exec/exec1/start", map[string]any{"Detach": false, "Tty": false}); code != 200 || body != "stream" {
 		t.Fatalf("exec start: %d %s", code, body)
 	}
@@ -324,6 +340,16 @@ func TestRestoreTestContainers(t *testing.T) {
 	}
 	if code, _ := do(t, srv, "POST", "/containers/v1/exec", execBody(p.Verify[0], "PATH=/tmp")); code != 403 {
 		t.Fatal("arbitrary environment in a restore-test container allowed")
+	}
+	restoreDB := p.DatabaseScripts[len(p.DatabaseScripts)-1]
+	if code, _ := do(t, srv, "POST", "/containers/v1/exec", execBody(restoreDB, "POSTGRES_PASSWORD="+pw, "RELYPER_DB=shop")); code != http.StatusCreated {
+		t.Fatal("single database restore refused")
+	}
+	if code, _ := do(t, srv, "POST", "/containers/v1/exec", execBody(p.Verify[0], "RELYPER_DB=shop")); code != 403 {
+		t.Fatal("RELYPER_DB allowed for another script")
+	}
+	if code, _ := do(t, srv, "POST", "/containers/v1/exec", execBody(restoreDB, "RELYPER_DB=-x")); code != 403 {
+		t.Fatal("option-like database name allowed")
 	}
 	put := func(dir string) int {
 		req, _ := http.NewRequest("PUT", srv.URL+"/containers/v1/archive?path="+dir, strings.NewReader("tar"))

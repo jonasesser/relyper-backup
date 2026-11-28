@@ -56,6 +56,7 @@ func RestoreScript(m *Manifest) string {
 				w("    if [ -n \"$(command -v sha256sum)\" ]; then echo %s | sha256sum -c - >/dev/null || { echo %s >&2; exit 1; }; fi\n",
 					shQuote(db.SHA256+"  "+db.File), shQuote(db.File+": checksum mismatch, the dump is damaged"))
 				w("    if confirm %s\"$c\"%s; then\n", shQuote("Replace only database "+db.Name+" of "+d.Service+" with "+db.File+" in container "), shQuote("?"))
+				rolesStep(w, e, db.RolesFile, db.RolesSHA256, "      ")
 				w("      docker exec -i -e RELYPER_DB=%s \"$c\" sh -c %s < %s\n", shQuote(db.Name), shQuote(e.importDB), shQuote(db.File))
 				w("      echo %s\"$c\"\n    fi\n    done_only=1 ;;\n", shQuote(d.Service+"/"+db.Name+": loaded into "))
 			}
@@ -71,7 +72,12 @@ func RestoreScript(m *Manifest) string {
 			}
 			w("echo %s\n", shQuote(fmt.Sprintf("Note: %s holds %d databases (%s). The next step replaces ALL of them. To load one, use --database=%s/<name>.", d.Service, len(names), strings.Join(names, ", "), d.Service)))
 		}
-		if e.importStdin != "" {
+		if d.Database != "" && e.importDB != "" {
+			w("if confirm %s\"$c\"%s; then\n", shQuote("Replace only database "+d.Database+" ("+d.Engine+") with "+d.File+" in container "), shQuote("?"))
+			rolesStep(w, e, d.RolesFile, d.RolesSHA256, "  ")
+			w("  docker exec -i -e RELYPER_DB=%s \"$c\" sh -c %s < %s\n", shQuote(d.Database), shQuote(e.importDB), shQuote(d.File))
+			w("  echo %s\"$c\"\nfi\n", shQuote(d.Service+"/"+d.Database+": loaded into "))
+		} else if e.importStdin != "" {
 			w("if confirm \"Replace the %s databases in container $c with %s?\"; then\n", d.Engine, d.File)
 			w("  docker exec -i \"$c\" sh -c %s < %s\n", shQuote(e.importStdin), shQuote(d.File))
 			w("  echo \"%s: loaded into $c\"\nfi\n", d.Service)
@@ -96,13 +102,25 @@ func RestoreNotes(m *Manifest) string {
 	w("# Database dumps of %s\n\n", m.App)
 	w("Dumped %s by Relyper Backup. These files are consistent dumps made with the databases' own tools; ", m.CreatedAt.Format("2006-01-02 15:04 MST"))
 	w("they contain no passwords of Relyper Backup (database credentials stay in the containers' environment).\n\n")
-	w("| Service | Engine | Image | File | Expected content |\n|---|---|---|---|---|\n")
+	if len(m.Selection) > 0 {
+		w("This is a database plan with chosen databases. Single databases (column Database) hold only that database: ")
+		w("their users are saved next to them with password hashes and rights (file *.roles.sql; MongoDB: inside the dump) ")
+		w("and created by the restore script when they are missing on the target server.\n\n")
+	}
+	if len(m.Unselected) > 0 {
+		w("Not in this plan (other databases on the same servers): %s\n\n", strings.Join(m.Unselected, ", "))
+	}
+	w("| Service | Database | Engine | Image | File | Users | Expected content |\n|---|---|---|---|---|---|---|\n")
 	for _, d := range m.Dumps {
 		var parts []string
 		for _, k := range sortedKeys(d.Stats) {
 			parts = append(parts, fmt.Sprintf("%s: %d", k, d.Stats[k]))
 		}
-		w("| %s | %s | `%s` | `%s` | %s |\n", d.Service, d.Engine, d.Image, d.File, strings.Join(parts, ", "))
+		db := d.Database
+		if db == "" {
+			db = "all"
+		}
+		w("| %s | %s | %s | `%s` | `%s` | %s | %s |\n", d.Service, db, d.Engine, d.Image, d.File, strings.Join(d.Users, ", "), strings.Join(parts, ", "))
 	}
 	w("\n## Restore\n\n")
 	w("1. Start the database containers with the same images (from the app's compose file or deployment), with the same credentials in their environment.\n")
@@ -128,6 +146,17 @@ func RestoreNotes(m *Manifest) string {
 	w("Manual commands per engine: PostgreSQL `psql -U <user> -d postgres < file.sql`; MySQL/MariaDB `mysql -u root -p < file.sql`; ")
 	w("MongoDB `mongorestore --archive=file.archive.gz --gzip --drop`; Redis: stop it, copy the file to `/data/dump.rdb`, start it.\n")
 	return b.String()
+}
+
+// rolesStep creates the database's users that are missing on the target
+// server (existing users get the saved password hash and rights again).
+func rolesStep(w func(string, ...any), e engine, file, sum, indent string) {
+	if file == "" || e.importRoles == "" {
+		return
+	}
+	w("%sif [ -n \"$(command -v sha256sum)\" ]; then echo %s | sha256sum -c - >/dev/null || { echo %s >&2; exit 1; }; fi\n", indent,
+		shQuote(sum+"  "+file), shQuote(file+": checksum mismatch, the file is damaged"))
+	w("%sdocker exec -i \"$c\" sh -c %s < %s\n", indent, shQuote(e.importRoles), shQuote(file))
 }
 
 func sortedKeys(m map[string]int64) []string {

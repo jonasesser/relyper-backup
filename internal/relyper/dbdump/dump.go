@@ -35,6 +35,12 @@ type Manifest struct {
 	// to 0). They are not dumped; their files are backed up as files,
 	// which is consistent while the database does not run.
 	Stopped []string `json:"stopped,omitempty"`
+	// Selection is the chosen databases of a database plan (DumpSet), as
+	// "app|service|database"; empty for the dumps of a whole app.
+	Selection []string `json:"selection,omitempty"`
+	// Unselected are the other databases found on the servers of the
+	// selection ("app|service|database"), which this plan does not dump.
+	Unselected []string `json:"unselected,omitempty"`
 }
 
 // Dump is one database dump.
@@ -49,6 +55,15 @@ type Dump struct {
 	User      string           `json:"user,omitempty"` // database superuser name (PostgreSQL), not secret
 	Stats     map[string]int64 `json:"stats"`          // databases and their table/collection/key counts
 	Duration  string           `json:"duration"`
+	// Database is set when the dump holds only this database of the
+	// server (a database plan that chose single databases).
+	Database string `json:"database,omitempty"`
+	// Users of that database; RolesFile holds them with their password
+	// hashes and rights (PostgreSQL, MySQL/MariaDB; MongoDB keeps them in
+	// the dump itself).
+	Users       []string `json:"users,omitempty"`
+	RolesFile   string   `json:"roles_file,omitempty"`
+	RolesSHA256 string   `json:"roles_sha256,omitempty"`
 	// Databases are extra dumps of each database on its own, for restoring
 	// one database of a shared instance without touching the others. Only
 	// made when the instance holds more than one database.
@@ -61,6 +76,10 @@ type DatabaseDump struct {
 	File   string `json:"file"` // relative to the dump directory
 	Bytes  int64  `json:"bytes"`
 	SHA256 string `json:"sha256"`
+	// Users and RolesFile as in Dump.
+	Users       []string `json:"users,omitempty"`
+	RolesFile   string   `json:"roles_file,omitempty"`
+	RolesSHA256 string   `json:"roles_sha256,omitempty"`
 }
 
 // Dir is the dump directory of an app.
@@ -104,30 +123,36 @@ func DumpApp(ctx context.Context, c *docker.Client, app *discovery.App, base str
 	if len(m.Dumps) == 0 && len(m.Stopped) == 0 {
 		return nil, errors.New("the app has no database")
 	}
+	return m, commit(m, dir, tmp)
+}
+
+// commit writes the manifest, restore script and notes into tmp and
+// replaces dir with it.
+func commit(m *Manifest, dir, tmp string) error {
 	b, _ := json.MarshalIndent(m, "", "  ")
 	if err := os.WriteFile(filepath.Join(tmp, ManifestName), b, 0o600); err != nil {
-		return nil, err
+		return err
 	}
 	// The snapshot explains itself: notes and a restore script that work
 	// without Relyper Backup.
 	if err := os.WriteFile(filepath.Join(tmp, RestoreScriptName), []byte(RestoreScript(m)), 0o700); err != nil {
-		return nil, err
+		return err
 	}
 	if err := os.WriteFile(filepath.Join(tmp, RestoreNotesName), []byte(RestoreNotes(m)), 0o600); err != nil {
-		return nil, err
+		return err
 	}
 	old := dir + ".old"
 	_ = os.RemoveAll(old)
 	if _, err := os.Stat(dir); err == nil {
 		if err := os.Rename(dir, old); err != nil {
-			return nil, err
+			return err
 		}
 	}
 	if err := os.Rename(tmp, dir); err != nil {
-		return nil, err
+		return err
 	}
 	_ = os.RemoveAll(old)
-	return m, nil
+	return nil
 }
 
 func fileName(service, ext string) string {
@@ -195,14 +220,20 @@ func dumpDatabases(ctx context.Context, c *docker.Client, s discovery.Service, e
 	}
 	var names []string
 	for n := range d.Stats {
-		if !slices.Contains(e.skipDB, n) {
-			names = append(names, n)
+		if slices.Contains(e.skipDB, n) {
+			continue
 		}
+		if !ValidDatabaseName(n) {
+			fmt.Fprintf(log, "%s: database %q has characters that cannot be dumped on its own; it is in the dump of the whole server\n", s.Name, n)
+			continue
+		}
+		names = append(names, n)
 	}
 	if len(names) < 2 {
 		return nil // one database: the instance dump is that database
 	}
 	sort.Strings(names)
+	users := readUsers(ctx, c, s.ContainerID, e)
 	sub := filepath.Join("databases", fileName(s.Name, "d"))
 	if err := os.MkdirAll(filepath.Join(dir, sub), 0o700); err != nil {
 		return err
@@ -215,32 +246,93 @@ func dumpDatabases(ctx context.Context, c *docker.Client, s discovery.Service, e
 		}
 		used[file] = true
 		rel := filepath.Join(sub, file)
-		f, err := os.OpenFile(filepath.Join(dir, rel), os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-		if err != nil {
-			return err
-		}
-		h := sha256.New()
-		cw := &countWriter{w: io.MultiWriter(f, h)}
-		var stderr bytes.Buffer
-		// The name goes in as an environment variable, never into the
-		// shell script.
-		res, err := c.Exec(ctx, s.ContainerID, []string{"sh", "-c", e.dumpDB}, []string{"RELYPER_DB=" + n}, "", cw, &limitedBuffer{buf: &stderr, max: 4096})
-		if cerr := f.Close(); err == nil {
-			err = cerr
-		}
-		if err == nil && res.ExitCode != 0 {
-			err = fmt.Errorf("exit %d: %s", res.ExitCode, strings.TrimSpace(stderr.String()))
-		}
-		if err == nil && cw.n == 0 {
-			err = errors.New("dump is empty")
-		}
+		n2, sum, err := dumpSingle(ctx, c, s.ContainerID, e, n, filepath.Join(dir, rel))
 		if err != nil {
 			return fmt.Errorf("dumping database %s on its own: %w", n, err)
 		}
-		d.Databases = append(d.Databases, DatabaseDump{Name: n, File: rel, Bytes: cw.n, SHA256: hex.EncodeToString(h.Sum(nil))})
+		dd := DatabaseDump{Name: n, File: rel, Bytes: n2, SHA256: sum}
+		dd.Users = users[n]
+		dd.RolesFile, dd.RolesSHA256 = dumpRoles(ctx, c, s.ContainerID, e, n, dir, rel+".roles.sql", log)
+		d.Databases = append(d.Databases, dd)
 	}
 	fmt.Fprintf(log, "dumped %d databases of %s on their own\n", len(d.Databases), s.Name)
 	return nil
+}
+
+// dumpSingle writes the dump of one database of a server to path.
+func dumpSingle(ctx context.Context, c *docker.Client, container string, e engine, name, path string) (int64, string, error) {
+	if !ValidDatabaseName(name) {
+		return 0, "", fmt.Errorf("database name %q cannot be dumped on its own", name)
+	}
+	return execToFile(ctx, c, container, e.dumpDB, name, path)
+}
+
+// dumpRoles writes the users of one database with their password hashes
+// and rights to dir/rel. It returns the file and its checksum, or "" when
+// the engine keeps them in the dump or they cannot be read (e.g. the
+// container's user may not read password hashes); the dump stays valid
+// without them.
+func dumpRoles(ctx context.Context, c *docker.Client, container string, e engine, name, dir, rel string, log io.Writer) (string, string) {
+	if e.rolesDB == "" {
+		return "", ""
+	}
+	n, sum, err := execToFile(ctx, c, container, e.rolesDB, name, filepath.Join(dir, rel))
+	if err != nil || n == 0 {
+		_ = os.Remove(filepath.Join(dir, rel))
+		if err != nil {
+			fmt.Fprintf(log, "users of database %s not saved: %s\n", name, firstLine(err.Error()))
+		}
+		return "", ""
+	}
+	return rel, sum
+}
+
+// readUsers returns the users with access to each database; empty when
+// they cannot be read.
+func readUsers(ctx context.Context, c *docker.Client, container string, e engine) map[string][]string {
+	out := map[string][]string{}
+	if e.users == "" {
+		return out
+	}
+	s, err := runCapture(ctx, c, container, e.users)
+	if err != nil {
+		return out
+	}
+	for _, line := range strings.Split(s, "\n") {
+		db, u, ok := strings.Cut(strings.TrimSpace(line), "\t")
+		if ok && u != "" && !slices.Contains(out[db], u) {
+			out[db] = append(out[db], u)
+		}
+	}
+	return out
+}
+
+// execToFile runs a per-database script (database name in DatabaseEnv) and
+// writes its output to path.
+func execToFile(ctx context.Context, c *docker.Client, container, script, name, path string) (int64, string, error) {
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	if err != nil {
+		return 0, "", err
+	}
+	h := sha256.New()
+	cw := &countWriter{w: io.MultiWriter(f, h)}
+	var stderr bytes.Buffer
+	// The name goes in as an environment variable, never into the shell
+	// script.
+	res, err := c.Exec(ctx, container, []string{"sh", "-c", script}, []string{DatabaseEnv + "=" + name}, "", cw, &limitedBuffer{buf: &stderr, max: 4096})
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil && res.ExitCode != 0 {
+		err = fmt.Errorf("exit %d: %s", res.ExitCode, strings.TrimSpace(stderr.String()))
+	}
+	if err == nil && cw.n == 0 {
+		err = errors.New("dump is empty")
+	}
+	if err != nil {
+		return 0, "", err
+	}
+	return cw.n, hex.EncodeToString(h.Sum(nil)), nil
 }
 
 func runCapture(ctx context.Context, c *docker.Client, container, script string) (string, error) {
@@ -358,7 +450,11 @@ func Verify(ctx context.Context, c *docker.Client, d Dump, dumpPath string, log 
 		if err := c.PutArchive(ctx, id, restoreDir, tarOf(restoreName, dumpPath, size)); err != nil {
 			return nil, fmt.Errorf("copying the dump: %w", err)
 		}
-		if out, err := runCaptureEnv(ctx, c, id, e.restore, verifyExecEnv(d.Engine, pw)); err != nil {
+		script, env := e.restore, verifyExecEnv(d.Engine, pw)
+		if d.Database != "" && e.restoreDB != "" {
+			script, env = e.restoreDB, append(env, DatabaseEnv+"="+d.Database)
+		}
+		if out, err := runCaptureEnv(ctx, c, id, script, env); err != nil {
 			r.Problems = append(r.Problems, "restore failed: "+firstLine(err.Error()+" "+out))
 		}
 	}

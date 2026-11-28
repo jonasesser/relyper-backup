@@ -313,6 +313,44 @@ export type SetupProposals = {
   defaults: SetupOptions;
   mode?: "databases";
   notes?: string[];
+  servers?: DatabaseServer[];
+};
+
+// A database on a server (setup scope "databases").
+export type DatabaseEntry = {
+  name: string;
+  objects: number;
+  // Size in the server (tables, indexes); -1 unknown.
+  bytes: number;
+  // false: the name cannot be dumped on its own.
+  single: boolean;
+  // Database users with access to it (owner and grants).
+  users?: string[];
+  used_by?: string[];
+  plans?: string[];
+};
+
+export type DatabaseServer = {
+  app: string;
+  app_name: string;
+  service: string;
+  engine: string;
+  state: string;
+  bytes: number;
+  per_database: boolean;
+  databases?: DatabaseEntry[];
+  used_by?: string[];
+  plans?: string[];
+  error?: string;
+};
+
+// One database (or a whole server, database "*") for the database plan
+// named plan.
+export type DatabaseChoice = {
+  plan: string;
+  app: string;
+  service: string;
+  database: string;
 };
 
 export type SetupResult = { app: string; plan_id?: string; error?: string };
@@ -407,8 +445,16 @@ export const infraApi = {
     options: SetupOptions,
     mode?: string,
     groups?: Record<string, string[]>,
+    databases?: DatabaseChoice[],
   ) =>
-    call<SetupResult[]>("setup/create", { apps, repo, options, mode, groups }),
+    call<SetupResult[]>("setup/create", {
+      apps,
+      repo,
+      options,
+      mode,
+      groups,
+      databases,
+    }),
   dump: (app: string) => call<{ dumps: unknown[] }>("dump", { app }),
   verify: (app: string) => call<{ message: string }>("verify", { app }),
   restoreTest: (plan: string) =>

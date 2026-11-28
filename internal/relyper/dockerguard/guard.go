@@ -387,6 +387,11 @@ func (g *Guard) execCreate(w http.ResponseWriter, r *http.Request, id string) {
 		}
 		for _, e := range req.Env {
 			k, v, _ := strings.Cut(e, "=")
+			// relyper: the restore of a single database names it in
+			// dbdump.DatabaseEnv (checked name, never part of the script).
+			if k == dbdump.DatabaseEnv && slices.Contains(p.DatabaseScripts, script) && dbdump.ValidDatabaseName(v) {
+				continue
+			}
 			if !slices.Contains(p.VerifyExecEnv, k) || !hexPassword.MatchString(v) {
 				g.deny(w, r, http.StatusForbidden, "environment not allowed")
 				return
@@ -417,7 +422,7 @@ func (g *Guard) execCreate(w http.ResponseWriter, r *http.Request, id string) {
 			g.deny(w, r, http.StatusForbidden, "command not allowed")
 			return
 		}
-		if len(req.Env) > 0 {
+		if len(req.Env) > 0 && !singleDatabaseEnv(p, script, req.Env) {
 			g.deny(w, r, http.StatusForbidden, "environment not allowed")
 			return
 		}
@@ -762,4 +767,14 @@ func (b *bufferedResponse) Write(p []byte) (int, error) {
 	}
 	b.body = append(b.body, p...)
 	return len(p), nil
+}
+
+// singleDatabaseEnv reports whether env is exactly the database name of a
+// per-database dump script.
+func singleDatabaseEnv(p dbdump.ExecPolicy, script string, env []string) bool {
+	if len(env) != 1 || !slices.Contains(p.DatabaseScripts, script) {
+		return false
+	}
+	k, v, _ := strings.Cut(env[0], "=")
+	return k == dbdump.DatabaseEnv && dbdump.ValidDatabaseName(v)
 }

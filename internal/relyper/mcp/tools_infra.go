@@ -61,11 +61,12 @@ type ProposeSetupIn struct {
 }
 
 type CreateSetupIn struct {
-	Apps    []string            `json:"app_ids" jsonschema:"app IDs to create one plan each for"`
-	RepoID  string              `json:"repo_id"`
-	Options *infra.SetupOptions `json:"options,omitempty" jsonschema:"default: databases every 6 hours (15 */6 * * *), files daily 02:30, keep 7 daily, 4 weekly, 12 monthly"`
-	Mode    string              `json:"mode,omitempty" jsonschema:"databases: dump-only plans (<plan>-db) with just the database dumps, as proposed by scope databases; empty: full app plans"`
-	Groups  map[string][]string `json:"groups,omitempty" jsonschema:"mode databases only: shared dump plans, group name -> app IDs; the apps get the group name as Relyper tag and one plan dumps all their databases. Apps in app_ids get a plan each."`
+	Apps      []string               `json:"app_ids" jsonschema:"app IDs to create one plan each for"`
+	RepoID    string                 `json:"repo_id"`
+	Options   *infra.SetupOptions    `json:"options,omitempty" jsonschema:"default: databases every 6 hours (15 */6 * * *), files daily 02:30, keep 7 daily, 4 weekly, 12 monthly"`
+	Mode      string                 `json:"mode,omitempty" jsonschema:"databases: dump-only plans (<plan>-db) with just the database dumps, as proposed by scope databases; empty: full app plans"`
+	Groups    map[string][]string    `json:"groups,omitempty" jsonschema:"mode databases only: shared dump plans, group name -> app IDs; the apps get the group name as Relyper tag and one plan dumps all their databases. Apps in app_ids get a plan each."`
+	Databases []infra.DatabaseChoice `json:"databases,omitempty" jsonschema:"mode databases only: database plans from single databases (database name) or whole servers (database \"*\"); choices with the same plan name share one plan (db-<plan>). The propose step lists the servers with their databases, sizes, users and the apps that use them."`
 }
 
 type CreateSetupOut struct {
@@ -193,7 +194,7 @@ func registerInfraTools(r *registrar) {
 			if in.Options != nil {
 				o = *in.Options
 			}
-			res, err := inf.CreateSetup(ctx, infra.SetupCreateRequest{Apps: in.Apps, Repo: in.RepoID, Options: o, Mode: in.Mode, Groups: in.Groups}, c.actor())
+			res, err := inf.CreateSetup(ctx, infra.SetupCreateRequest{Apps: in.Apps, Repo: in.RepoID, Options: o, Mode: in.Mode, Groups: in.Groups, Databases: in.Databases}, c.actor())
 			if err != nil {
 				return nil, err
 			}

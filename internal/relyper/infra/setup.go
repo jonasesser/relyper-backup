@@ -86,8 +86,11 @@ type SetupProposals struct {
 	Apps []SetupProposal `json:"apps"`
 	// Mode is "databases" for dump-only plans (scope databases).
 	Mode string `json:"mode,omitempty"`
-	// Notes are hints about the selection, e.g. SQLite databases.
-	Notes      []string               `json:"notes,omitempty"`
+	// Notes are hints about the selection.
+	Notes []string `json:"notes,omitempty"`
+	// Servers (mode databases) are the database servers with their
+	// databases, sizes and the apps that use them.
+	Servers    []DatabaseServer       `json:"servers,omitempty"`
 	TotalBytes int64                  `json:"total_bytes"`
 	Complete   bool                   `json:"complete"`          // every size was measured completely
 	Storage    map[string]StorageInfo `json:"storage,omitempty"` // by repository`
@@ -129,6 +132,10 @@ type SetupCreateRequest struct {
 	// per group: the apps get the group name as tag, and the plan of the
 	// tag group dumps the databases of all of them (group name -> apps).
 	Groups map[string][]string `json:"groups,omitempty"`
+	// Databases (mode databases) creates database plans from single
+	// databases or whole servers; choices with the same plan name share
+	// one plan.
+	Databases []DatabaseChoice `json:"databases,omitempty"`
 }
 
 // SetupResult is the outcome for one app.
@@ -194,7 +201,6 @@ func hasRunningDatabase(a discovery.App) bool {
 func dumpOnly(p *AppPlan) {
 	p.PlanID = DatabasePlanID(p.App)
 	p.choose([]string{p.DumpDir})
-	p.Notes = append(p.Notes, "Only the database dumps (and the recovery report); the app's files need the app plan.")
 }
 
 // addTag adds a tag to an app, keeping its other tags.
@@ -230,17 +236,15 @@ func (s *Service) ProposeSetup(ctx context.Context, req SetupRequest) (*SetupPro
 	}
 	out := &SetupProposals{Apps: []SetupProposal{}, Complete: true, Defaults: DefaultSetupOptions()}
 	if req.Scope == ScopeDatabases {
+		// Database servers with their databases; nothing to measure on
+		// disk, the dumps are made at backup time.
 		out.Mode = ModeDatabases
-		for _, a := range inv.Apps {
-			if a.Kind == discovery.KindGroup {
-				continue
-			}
-			for _, svc := range a.Services {
-				for _, d := range svc.Data {
-					for _, f := range d.SQLite {
-						out.Notes = append(out.Notes, fmt.Sprintf("%s: SQLite database %s is a file in the app's data; it is backed up with the app plan", a.Name, f))
-					}
-				}
+		out.Servers = s.databaseServers(ctx, inv, cfg)
+		for _, d := range out.Servers {
+			if d.Bytes >= 0 {
+				out.TotalBytes += d.Bytes
+			} else {
+				out.Complete = false
 			}
 		}
 	}
@@ -254,7 +258,9 @@ func (s *Service) ProposeSetup(ctx context.Context, req SetupRequest) (*SetupPro
 		if p != nil && req.Scope == ScopeDatabases {
 			dumpOnly(p)
 		}
-		if p != nil && len(p.Paths) > 0 {
+		if p != nil && req.Scope == ScopeDatabases {
+			sp.Plan, sp.ExistingPlan, sp.HasDatabases = p, plans[p.PlanID], len(p.Databases) > 0
+		} else if p != nil && len(p.Paths) > 0 {
 			sp.Plan = p
 			sp.ExistingPlan = plans[p.PlanID]
 			sp.HasDatabases = len(p.Databases) > 0
@@ -383,11 +389,11 @@ func (s *Service) CreateSetup(ctx context.Context, req SetupCreateRequest, actor
 	for _, apps := range req.Groups {
 		grouped += len(apps)
 	}
-	if len(req.Apps)+grouped == 0 || len(req.Apps)+grouped > maxSetupApps {
-		return nil, errors.New("select between 1 and 200 apps")
+	if n := len(req.Apps) + grouped + len(req.Databases); n == 0 || n > maxSetupApps {
+		return nil, errors.New("select between 1 and 200 apps or databases")
 	}
-	if len(req.Groups) > 0 && req.Mode != ModeDatabases {
-		return nil, errors.New("groups are only supported for database plans")
+	if (len(req.Groups) > 0 || len(req.Databases) > 0) && req.Mode != ModeDatabases {
+		return nil, errors.New("groups and databases are only supported for database plans")
 	}
 	// Shared plans: tag the apps, then treat each tag group like an app.
 	apps := append([]string{}, req.Apps...)
@@ -423,6 +429,10 @@ func (s *Service) CreateSetup(ctx context.Context, req SetupCreateRequest, actor
 		flags = append(flags, "--compression="+o.Compression)
 	}
 	out := groupErrs
+	if len(req.Databases) > 0 {
+		out = append(out, s.createDatabasePlans(ctx, req.Databases, req.Repo, o.DatabaseCron,
+			CreateAppPlanRequest{Retention: ret, Excludes: o.Excludes, BackupFlags: flags}, actor)...)
+	}
 	for _, app := range apps {
 		p, err := s.ProposeAppPlan(ctx, app)
 		cron := o.FilesCron

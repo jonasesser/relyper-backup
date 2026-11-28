@@ -93,7 +93,13 @@ https://github.com/garethgeorge/backrest/security.
   Details in `DEPLOYMENT.md`, "Relyper Docker guard".
 - **Database credentials** stay inside the database containers: the dump
   runs there and reads the password from the container's own environment or
-  `*_FILE` secret. Relyper Backup does not store or log them.
+  `*_FILE` secret. Relyper Backup does not store or log them. A dump of a
+  single database names it in the variable `RELYPER_DB`; the guard allows
+  this one variable only for the per-database scripts and only with a plain
+  name (letters, digits, `_ . @ -`, not starting with `-`). Such dumps hold
+  the database's users with their password hashes (as the database stores
+  them, never plain passwords), like dumps of a whole server always did;
+  they are only in the encrypted backup and never returned by the API.
 - **Hook commands** are an upstream feature that runs any shell command
   inside the container. With `RELYPER_HOOK_COMMANDS=dbdump` (set in the
   compose files) only the `relyper-dbdump` command of app plans runs; every

@@ -187,27 +187,56 @@ describe("SetupWizard", () => {
     });
   });
 
-  it("creates dump-only plans for the selected databases", async () => {
+  it("lists database servers with their databases and creates database plans", async () => {
     const config = create(ConfigSchema, {
       repos: [create(RepoSchema, { id: "hosteurope", uri: "sftp:u@h:/b" })],
     });
+    const servers = [
+      {
+        app: "compose:hosting",
+        app_name: "hosting",
+        service: "db",
+        engine: "postgres",
+        state: "running",
+        bytes: 3 * 1024 ** 2,
+        per_database: true,
+        databases: [
+          {
+            name: "budget",
+            objects: 12,
+            bytes: 2 * 1024 ** 2,
+            single: true,
+            used_by: ["budget"],
+            users: ["budget_user"],
+          },
+          {
+            name: "shop",
+            objects: 3,
+            bytes: 1024 ** 2,
+            single: true,
+            used_by: ["shop"],
+          },
+        ],
+      },
+      {
+        app: "compose:cache",
+        app_name: "cache",
+        service: "redis",
+        engine: "redis",
+        state: "running",
+        bytes: 2048,
+        per_database: false,
+        databases: [{ name: "db0", objects: 50, bytes: -1, single: false }],
+        plans: ["db-cache"],
+      },
+    ];
     fetchMock.mockImplementation((url: string) =>
       Promise.resolve(
         json(
           url.endsWith("setup/propose")
-            ? {
-                ...proposals,
-                mode: "databases",
-                notes: ["budget: SQLite database data/db.sqlite is a file"],
-                apps: [
-                  {
-                    ...proposals.apps[0],
-                    plan: { ...proposals.apps[0].plan, plan_id: "app-shop-db" },
-                  },
-                ],
-              }
+            ? { ...proposals, mode: "databases", servers, apps: [] }
             : url.endsWith("setup/create")
-              ? [{ app: "compose:shop", plan_id: "app-shop-db" }]
+              ? [{ app: "dbset:hosting", plan_id: "db-hosting" }]
               : {},
         ),
       ),
@@ -220,20 +249,30 @@ describe("SetupWizard", () => {
       target: { value: "databases" },
     });
     fireEvent.click(screen.getByTestId("setup-preview"));
-    const list = await screen.findByTestId("setup-proposals");
-    expect(list).toHaveTextContent("app-shop-db");
-    expect(list).toHaveTextContent("size known after the first dump");
-    expect(list).toHaveTextContent("SQLite database");
-    // Put the shop into a shared plan.
-    fireEvent.change(screen.getByTestId("setup-new-group"), {
+    const list = await screen.findByTestId("setup-databases");
+    const pg = screen.getByTestId("setup-server-hosting-db");
+    expect(pg).toHaveTextContent("budget");
+    expect(pg).toHaveTextContent("2.0 MB");
+    expect(pg).toHaveTextContent("12 tables");
+    expect(pg).toHaveTextContent("used by budget");
+    expect(pg).toHaveTextContent("users budget_user");
+    // Redis is chosen as a whole and is already in a plan.
+    expect(list).toHaveTextContent("in plan db-cache");
+    expect(screen.queryByText(/recovery report/)).toBeNull();
+    // Both databases in one plan: the whole server.
+    expect(screen.getByTestId("setup-create")).toHaveTextContent(
+      "Create 1 plan",
+    );
+    // Put the shop database into a plan of its own.
+    fireEvent.change(screen.getByTestId("setup-new-plan"), {
       target: { value: "Customers" },
     });
-    fireEvent.click(screen.getByTestId("setup-add-group"));
-    fireEvent.change(screen.getByTestId("setup-group-shop"), {
+    fireEvent.click(screen.getByTestId("setup-add-plan"));
+    fireEvent.change(screen.getByTestId("setup-plan-hosting-db-shop"), {
       target: { value: "customers" },
     });
-    expect(screen.getByTestId("setup-groups")).toHaveTextContent(
-      "customers: 1",
+    expect(screen.getByTestId("setup-create")).toHaveTextContent(
+      "Create 2 plans",
     );
     fireEvent.click(screen.getByTestId("setup-create"));
     await screen.findByTestId("setup-results");
@@ -243,7 +282,20 @@ describe("SetupWizard", () => {
     expect(JSON.parse(String(call[1]!.body))).toMatchObject({
       apps: [],
       mode: "databases",
-      groups: { customers: ["compose:shop"] },
+      databases: [
+        {
+          plan: "hosting",
+          app: "compose:hosting",
+          service: "db",
+          database: "budget",
+        },
+        {
+          plan: "customers",
+          app: "compose:hosting",
+          service: "db",
+          database: "shop",
+        },
+      ],
     });
   });
 });

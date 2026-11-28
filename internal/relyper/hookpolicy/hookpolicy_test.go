@@ -8,6 +8,7 @@ func TestCheck(t *testing.T) {
 		"relyper-dbdump dump --dir '/data/relyper/dumps' 'compose:shop'",
 		"/usr/local/bin/relyper-dbdump dump --dir '/data/relyper/dumps' 'easypanel:blog_db'",
 		"relyper-appexport budget --dir '/data/relyper/app-exports/acme/budget-1b2c' '1b2c-3d4e_5'",
+		"relyper-dbdump dump --dir '/data/relyper/dumps' 'dbset:kunden' 'easypanel:hosting_db|db|shop' 'compose:cache|redis|*'",
 	}
 	bad := []string{
 		"id",
@@ -20,6 +21,9 @@ func TestCheck(t *testing.T) {
 		"relyper-appexport budget --dir '/data' 'u1'; id",
 		"relyper-appexport budget --dir '/data' 'u$(id)'",
 		"relyper-appexport other --dir '/data' 'u1'",
+		"relyper-dbdump dump --dir '/data' 'dbset:k' 'compose:a|db|x'; id",
+		"relyper-dbdump dump --dir '/data' 'dbset:k' 'compose:a|db|$(id)'",
+		"relyper-dbdump dump --dir '/data' 'dbset:k' 'compose:a|db|-x'",
 	}
 	t.Setenv("RELYPER_HOOK_COMMANDS", "")
 	for _, c := range bad {

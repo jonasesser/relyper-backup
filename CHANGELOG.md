@@ -8,6 +8,11 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
 
 ### Added
 
+- "Databases only" lists every database server with its databases (size,
+  tables, users, apps that use them) and creates database plans from single
+  databases or whole servers, freely grouped. Single databases are dumped
+  with their users (password hashes and rights) and restored with them.
+  Dumps of single databases now also work through the Docker guard. (#73)
 - "Databases only": databases can be put into shared plans (any number,
   named; the apps get the name as tag) next to plans of their own. (#72)
 - Set up backups: "Databases only" creates one dump-only plan
