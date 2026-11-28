@@ -133,7 +133,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		res, err := h.Infra.StageAppRestore(ctx, b.App, user(r))
 		respond(w, res, err)
 	case get && route == "restore/guide":
-		g, err := h.Infra.AppRecoveryGuide(ctx, r.URL.Query().Get("app"), r.URL.Query().Get("staging"))
+		g, err := h.Infra.AppRecoveryGuideFor(ctx, r.URL.Query().Get("app"), r.URL.Query().Get("staging"), r.URL.Query()["database"])
 		respond(w, g, err)
 	case !get && route == "setup/propose":
 		var sr infra.SetupRequest

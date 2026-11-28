@@ -367,6 +367,18 @@ export type StageResult = {
 
 export type GuideStep = { title: string; detail?: string; commands?: string[] };
 
+// GuideDatabase is one database in the app's dumps (key service/name), or
+// a whole server (key service/*, single false).
+export type GuideDatabase = {
+  key: string;
+  plan: string;
+  service: string;
+  name?: string;
+  engine: string;
+  users?: string[];
+  single: boolean;
+};
+
 export type RecoveryGuide = {
   app: string;
   plan?: string;
@@ -374,6 +386,7 @@ export type RecoveryGuide = {
   order: string[];
   steps: GuideStep[];
   notes?: string[];
+  databases?: GuideDatabase[];
 };
 
 export type PlanUsage = {
@@ -432,10 +445,13 @@ export const infraApi = {
   setTags: (app: string, tags: string[]) =>
     call<{ app: string; tags: string[] }>("tags/set", { app, tags }),
   stageRestore: (app: string) => call<StageResult>("restore/stage", { app }),
-  recoveryGuide: (app: string, staging?: string) =>
+  recoveryGuide: (app: string, staging?: string, databases?: string[]) =>
     call<RecoveryGuide>(
       `restore/guide?app=${encodeURIComponent(app)}` +
-        (staging ? `&staging=${encodeURIComponent(staging)}` : ""),
+        (staging ? `&staging=${encodeURIComponent(staging)}` : "") +
+        (databases || [])
+          .map((d) => `&database=${encodeURIComponent(d)}`)
+          .join(""),
     ),
   proposeSetup: (scope: string, apps?: string[]) =>
     call<SetupProposals>("setup/propose", { scope, apps }),

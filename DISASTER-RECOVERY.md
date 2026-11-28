@@ -121,6 +121,11 @@ On the Infrastructure page, an app with a plan has **Restore…**:
    order: stop the app, copy the staged data back to its host paths, start
    the databases first, load the dumps with `restore-databases.sh`, then
    start the other services after the services they depend on.
+   The databases in the dumps (of the app's plan and of database plans
+   that hold its databases) are listed with their users; unticking some
+   limits the load step to the others. A single database is loaded on its
+   own, with its users (password hashes and rights), and the other
+   databases of its server stay as they are.
 
 Replacing production data stays a manual step on the Docker host: it needs
 the app stopped and a person who checked the staged data. The MCP tool

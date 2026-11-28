@@ -9,7 +9,7 @@ const json = (body: unknown) =>
     headers: { "Content-Type": "application/json" },
   });
 
-const guide = (staging: string) => ({
+const guide = (staging: string, databases: string[]) => ({
   app: "compose:shop",
   plan: "app-shop",
   staging,
@@ -18,7 +18,30 @@ const guide = (staging: string) => ({
     { title: "Stop the app", commands: ["docker stop 'web'"] },
     {
       title: "Load the databases",
-      commands: [`sh '${staging}/dumps/restore-databases.sh' db=db`],
+      commands: [
+        `sh '${staging}/dumps/restore-databases.sh' ` +
+          (databases.length ? `'--database=${databases[0]}' ` : "") +
+          "db=db",
+      ],
+    },
+  ],
+  databases: [
+    {
+      key: "db/shop",
+      plan: "app-shop",
+      service: "db",
+      name: "shop",
+      engine: "postgres",
+      users: ["shop_user"],
+      single: true,
+    },
+    {
+      key: "db/crm",
+      plan: "app-shop",
+      service: "db",
+      name: "crm",
+      engine: "postgres",
+      single: true,
     },
   ],
 });
@@ -40,7 +63,8 @@ describe("RecoveryPanel", () => {
           }),
         );
       const staging = new URL(url).searchParams.get("staging") || "<staging>";
-      return Promise.resolve(json(guide(staging)));
+      const dbs = new URL(url).searchParams.getAll("database");
+      return Promise.resolve(json(guide(staging, dbs)));
     });
     vi.stubGlobal("fetch", fetchMock);
   });
@@ -61,5 +85,21 @@ describe("RecoveryPanel", () => {
     expect(
       await screen.findByText(/\/restore\/compose-shop-1\/dumps/),
     ).toBeInTheDocument();
+  });
+
+  it("loads only the chosen databases", async () => {
+    renderWithProviders(<RecoveryPanel app="compose:shop" />);
+    expect(await screen.findByTestId("recovery-databases")).toHaveTextContent(
+      "users shop_user",
+    );
+    fireEvent.click(
+      screen.getByTestId("recovery-db-db/crm").querySelector("input")!,
+    );
+    expect(await screen.findByText(/--database=db\/shop/)).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some((c) =>
+        String(c[0]).includes("database=db%2Fshop"),
+      ),
+    ).toBe(true);
   });
 });

@@ -24,6 +24,11 @@ type AppIn struct {
 	AppID string `json:"app_id" jsonschema:"app ID from discover_apps, e.g. compose:shop"`
 }
 
+type RecoveryGuideIn struct {
+	AppID     string   `json:"app_id" jsonschema:"app ID from discover_apps, e.g. compose:shop"`
+	Databases []string `json:"databases,omitempty" jsonschema:"load only these databases, keys from the databases list of a previous call (service/name, or service/* for a whole server); empty loads all"`
+}
+
 type CreateAppPlanIn struct {
 	AppID     string     `json:"app_id" jsonschema:"app ID from discover_apps"`
 	RepoID    string     `json:"repo_id"`
@@ -179,9 +184,9 @@ func registerInfraTools(r *registrar) {
 			return inf.CreateAppPlan(ctx, req, c.actor())
 		})
 
-	addTool(r, read("get_app_recovery_guide", "Get app recovery guide", "Returns the runbook to restore an app into production: restore order (databases first, then dependencies), the commands to stop the app, copy staged data back to its host paths, load the database dumps with the restore script stored in the snapshot, and start the app again. Changes nothing; stage the data first with restore_snapshot into a new directory."),
-		func(ctx context.Context, c caller, in AppIn) (*infra.RecoveryGuide, error) {
-			return inf.AppRecoveryGuide(ctx, in.AppID, "")
+	addTool(r, read("get_app_recovery_guide", "Get app recovery guide", "Returns the runbook to restore an app into production: restore order (databases first, then dependencies), the commands to stop the app, copy staged data back to its host paths, load the database dumps with the restore script stored in the snapshot, and start the app again. Changes nothing; stage the data first with restore_snapshot into a new directory. Lists the databases in the dumps with their users; pass some of their keys as databases to load only those (a single database is loaded with its users, the others on its server stay as they are)."),
+		func(ctx context.Context, c caller, in RecoveryGuideIn) (*infra.RecoveryGuide, error) {
+			return inf.AppRecoveryGuideFor(ctx, in.AppID, "", in.Databases)
 		})
 	addTool(r, read("propose_backup_setup", "Propose backup setup", "Backup setup wizard, step 1: proposes one backup plan per app for the whole Docker environment, all Easypanel projects or selected apps, with the measured size of the data to back up, per chosen path, largest first (a lower bound if measuring took too long), free repository storage where measured, existing plans and the default options. Changes nothing."),
 		func(ctx context.Context, c caller, in ProposeSetupIn) (*infra.SetupProposals, error) {

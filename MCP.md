@@ -125,7 +125,9 @@ For Docker apps (needs the Docker connection from `DEPLOYMENT.md`):
    without passwords).
 6. `get_app_recovery_guide`: the runbook to put one app back into
    production (restore order, copy commands, database restore script).
-   Stage the data first with `restore_snapshot` into a new directory.
+   It lists the databases in the dumps; `databases` limits the runbook to
+   some of them. Stage the data first with `restore_snapshot` into a new
+   directory.
 
 S3, B2, Azure, Google Cloud Storage, rest-server, Swift, rclone and local
 repositories work the same way, with credentials passed as environment

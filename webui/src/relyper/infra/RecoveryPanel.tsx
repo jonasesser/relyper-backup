@@ -1,10 +1,13 @@
 // relyper: guided recovery of one app. Step 1 restores the latest snapshot
 // into a new staging directory (never on top of live data); step 2 is the
 // runbook with the exact commands to put the data back on the Docker host
-// in the right order. Replacing production data stays a manual step.
+// in the right order. Replacing production data stays a manual step. The
+// databases in the dumps can be chosen; single databases are loaded with
+// their users and leave the other databases of their server alone.
 import React, { useEffect, useState } from "react";
-import { Box, Code, Stack, Text } from "@chakra-ui/react";
+import { Badge, Box, Code, Flex, Stack, Text } from "@chakra-ui/react";
 import { Button } from "../../components/ui/button";
+import { Checkbox } from "../../components/ui/checkbox";
 import { RecoveryGuide, StageResult, infraApi } from "./infraApi";
 
 const errMsg = (e: any) => e?.message || String(e);
@@ -14,13 +17,33 @@ export const RecoveryPanel = ({ app }: { app: string }) => {
   const [stage, setStage] = useState<StageResult | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // off holds the databases not to load; all are loaded by default.
+  const [off, setOff] = useState<string[]>([]);
+
+  const all = (guide?.databases || []).map((d) => d.key);
+  const chosen = all.filter((k) => !off.includes(k));
+  const query = off.length > 0 && chosen.length > 0 ? chosen : undefined;
+  const queryKey = (query || []).join(",");
 
   useEffect(() => {
     infraApi
-      .recoveryGuide(app, stage?.target)
+      .recoveryGuide(app, stage?.target, query)
       .then(setGuide)
       .catch((e) => setError(errMsg(e)));
-  }, [app, stage?.target]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [app, stage?.target, queryKey]);
+
+  // With no database chosen the guide loads none.
+  const steps = (guide?.steps || []).filter(
+    (s) =>
+      !(
+        off.length > 0 &&
+        chosen.length === 0 &&
+        s.title.startsWith("Load the")
+      ),
+  );
+  const toggle = (key: string, on: boolean) =>
+    setOff(on ? off.filter((k) => k !== key) : [...off, key]);
 
   const doStage = async () => {
     setBusy(true);
@@ -75,7 +98,30 @@ export const RecoveryPanel = ({ app }: { app: string }) => {
           <Text>
             Start order: <b>{guide.order.join(" → ")}</b>
           </Text>
-          {guide.steps.map((s, i) => (
+          {(guide.databases || []).length > 0 && (
+            <Stack gap={1} data-testid="recovery-databases">
+              <Text fontWeight="medium">Databases to load</Text>
+              {guide.databases!.map((d) => (
+                <Flex key={d.key} gap={2} align="center" wrap="wrap">
+                  <Checkbox
+                    size="sm"
+                    checked={!off.includes(d.key)}
+                    onCheckedChange={(e) => toggle(d.key, !!e.checked)}
+                    data-testid={`recovery-db-${d.key}`}
+                  >
+                    <b>{d.single ? d.name : "whole server"}</b>
+                  </Checkbox>
+                  <Text color="fg.muted">{d.service}</Text>
+                  <Badge colorPalette="blue">{d.engine}</Badge>
+                  {(d.users || []).length > 0 && (
+                    <Text color="fg.muted">users {d.users!.join(", ")}</Text>
+                  )}
+                  {d.plan && <Badge colorPalette="green">{d.plan}</Badge>}
+                </Flex>
+              ))}
+            </Stack>
+          )}
+          {steps.map((s, i) => (
             <Box key={s.title}>
               <Text fontWeight="medium">
                 {i + 2}. {s.title}

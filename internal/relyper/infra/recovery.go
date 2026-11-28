@@ -14,6 +14,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -237,6 +238,25 @@ type RecoveryGuide struct {
 	Order   []string    `json:"order"`
 	Steps   []GuideStep `json:"steps"`
 	Notes   []string    `json:"notes,omitempty"`
+	// Databases are the databases in the app's dumps (from the staged
+	// snapshot, else from the last dump); the guide can be limited to some.
+	Databases []GuideDatabase `json:"databases,omitempty"`
+}
+
+// GuideDatabase is one database (or a whole server, Name "") that the
+// guide can load.
+type GuideDatabase struct {
+	Key     string   `json:"key"` // service/name or service/*
+	Plan    string   `json:"plan"`
+	Service string   `json:"service"`
+	Name    string   `json:"name,omitempty"`
+	Engine  string   `json:"engine"`
+	Users   []string `json:"users,omitempty"`
+	// Single is true when it is loaded on its own, leaving the other
+	// databases of the server alone.
+	Single    bool `json:"single"`
+	dumpDir   string
+	container string
 }
 
 func shq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }
@@ -245,6 +265,13 @@ func shq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'
 // directory of a restore (as Relyper Backup sees it); empty means the
 // placeholder <staging>.
 func (s *Service) AppRecoveryGuide(ctx context.Context, appID, staging string) (*RecoveryGuide, error) {
+	return s.AppRecoveryGuideFor(ctx, appID, staging, nil)
+}
+
+// AppRecoveryGuideFor is AppRecoveryGuide limited to chosen databases
+// ("service/name", or "service/*" for a whole server, as listed in
+// RecoveryGuide.Databases); nil loads all databases of the app.
+func (s *Service) AppRecoveryGuideFor(ctx context.Context, appID, staging string, chosen []string) (*RecoveryGuide, error) {
 	if !discovery.ValidAppID(appID) {
 		return nil, errors.New("invalid app ID")
 	}
@@ -400,6 +427,13 @@ func (s *Service) AppRecoveryGuide(ctx context.Context, appID, staging string) (
 	if len(start) > 0 {
 		g.Steps = append(g.Steps, GuideStep{Title: "Start the app", Detail: "In this order: services after the services they depend on.", Commands: start})
 	}
+	// relyper: the databases in the dumps, and the guide limited to chosen ones.
+	g.Databases = s.guideDatabases(cfg, app, staging, ownDumps, sets, ctr, byName)
+	if len(chosen) > 0 {
+		if err := limitGuide(g, chosen, byName, ctr); err != nil {
+			return nil, err
+		}
+	}
 	g.Steps = append(g.Steps, GuideStep{
 		Title:  "Check the app",
 		Detail: "Open the app and check recent data. Then run a backup and a database verification on the Infrastructure page so the coverage shows the restored state.",
@@ -473,4 +507,136 @@ func writeAtomic(name string, b []byte) error {
 		return err
 	}
 	return os.Rename(tmp, name)
+}
+
+// guideDatabases reads the dump manifests of the app's dump plans: from the
+// staged snapshot once it is there, else the last dump on this host.
+func (s *Service) guideDatabases(cfg *v1.Config, app *discovery.App, staging string, ownDumps bool, sets []appSet, ctr func(discovery.Service) string, byName map[string]discovery.Service) []GuideDatabase {
+	read := func(dumpDir string) *dbdump.Manifest {
+		p := filepath.Join(dumpDir, dbdump.ManifestName)
+		b, err := os.ReadFile(filepath.Join(staging, p))
+		if staging == "<staging>" || err != nil {
+			// Not staged (yet): the last dump on this host.
+			b, err = os.ReadFile(p)
+		}
+		if err != nil {
+			return nil
+		}
+		var m dbdump.Manifest
+		if json.Unmarshal(b, &m) != nil {
+			return nil
+		}
+		return &m
+	}
+	var out []GuideDatabase
+	add := func(plan, dumpDir string, m *dbdump.Manifest, containerOf func(service string) (string, bool)) {
+		if m == nil {
+			return
+		}
+		for _, d := range m.Dumps {
+			c, ok := containerOf(d.Service)
+			if !ok {
+				continue
+			}
+			base := GuideDatabase{Plan: plan, Service: d.Service, Engine: d.Engine, dumpDir: dumpDir, container: c}
+			switch {
+			case d.Database != "":
+				x := base
+				x.Name, x.Users, x.Single, x.Key = d.Database, d.Users, true, d.Service+"/"+d.Database
+				out = append(out, x)
+			case len(d.Databases) > 0:
+				for _, db := range d.Databases {
+					x := base
+					x.Name, x.Users, x.Single, x.Key = db.Name, db.Users, true, d.Service+"/"+db.Name
+					out = append(out, x)
+				}
+			default:
+				x := base
+				x.Key = d.Service + "/*"
+				out = append(out, x)
+			}
+		}
+	}
+	if ownDumps {
+		plan := ""
+		for _, p := range cfg.GetPlans() {
+			if a, _ := HookApp(p); a == app.ID {
+				plan = p.Id
+			}
+		}
+		dir := dbdump.Dir(s.s.DumpDir, app.ID)
+		add(plan, dir, read(dir), func(service string) (string, bool) {
+			svc, ok := byName[service]
+			return ctr(svc), ok && svc.Database != nil
+		})
+	}
+	for _, as := range sets {
+		dir := dbdump.Dir(as.dir, as.key)
+		add(as.plan.Id, dir, read(dir), func(label string) (string, bool) {
+			for n, l := range as.labels {
+				if l == label {
+					return ctr(byName[n]), true
+				}
+			}
+			return "", false
+		})
+	}
+	return out
+}
+
+// limitGuide replaces the database steps by one step that loads only the
+// chosen databases.
+func limitGuide(g *RecoveryGuide, chosen []string, byName map[string]discovery.Service, ctr func(discovery.Service) string) error {
+	var cmds, starts []string
+	started := map[string]bool{}
+	swarm := false
+	for _, key := range chosen {
+		i := slices.IndexFunc(g.Databases, func(d GuideDatabase) bool { return d.Key == key })
+		if i < 0 {
+			return fmt.Errorf("database %q is not in the dumps of this app", key)
+		}
+		d := g.Databases[i]
+		if !started[d.container] {
+			started[d.container] = true
+			start := "docker start " + shq(d.container)
+			for _, svc := range byName {
+				if ctr(svc) == d.container && svc.SwarmService != "" {
+					start, swarm = "docker service scale "+shq(svc.SwarmService)+"=1", true
+				}
+			}
+			starts = append(starts, start)
+		}
+		sel := shq("--database=" + d.Key)
+		if !d.Single {
+			sel = shq("--service=" + d.Service)
+		}
+		cmds = append(cmds, fmt.Sprintf("sh %s/%s %s %s", shq(strings.TrimRight(g.Staging, "/")+d.dumpDir), dbdump.RestoreScriptName, sel, shq(d.Service+"="+d.container)))
+	}
+	load := GuideStep{Title: "Load the chosen databases",
+		Detail:   "Start the database containers, wait until they accept connections, then load only the chosen databases. A single database is replaced on its own (the other databases of the server stay as they are) and its users are created again with their saved password hashes and rights; a whole server is replaced with all its databases. The script asks before each step and checks the checksums.",
+		Commands: append(starts, cmds...)}
+	if swarm {
+		load.Detail += " For Swarm services pass the running task container names instead of the service names (docker ps)."
+	}
+	// The load step takes the place of the first database step, before the
+	// app is started.
+	var steps []GuideStep
+	placed := false
+	for _, st := range g.Steps {
+		if strings.HasPrefix(st.Title, "Load the databases") {
+			if !placed {
+				steps, placed = append(steps, load), true
+			}
+			continue
+		}
+		if !placed && st.Title == "Start the app" {
+			steps, placed = append(steps, load), true
+		}
+		steps = append(steps, st)
+	}
+	if !placed {
+		steps = append(steps, load)
+	}
+	g.Steps = steps
+	return nil
 }

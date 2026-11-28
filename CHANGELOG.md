@@ -8,6 +8,9 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
 
 ### Added
 
+- Restore of an app: the databases in its dumps are listed with their users
+  and can be chosen; the runbook then loads only those, single databases
+  with their users. Also in the MCP tool `get_app_recovery_guide`. (#76)
 - Customers without a recovery kit are warned: in the portal ("Needs
   attention"), on the Customers page and by a weekly e-mail. (#75)
 - "Databases only" lists every database server with its databases (size,

@@ -150,4 +150,36 @@ func TestDatabasePlans(t *testing.T) {
 	if !strings.Contains(cmd, "dbset-main'/restore-databases.sh") || !strings.Contains(cmd, "'--service=hosting.db' 'hosting.db=db'") {
 		t.Fatalf("guide command %q (%+v)", cmd, g.Steps)
 	}
+
+	// The databases in the last dump can be chosen; the guide then loads
+	// only them, with their users, before the app starts.
+	b, _ = json.Marshal(dbdump.Manifest{App: key, Dumps: []dbdump.Dump{
+		{Service: "hosting.db", Engine: discovery.EnginePostgres, File: "a.sql", Database: "shop", Users: []string{"shop_user"}},
+		{Service: "hosting.db", Engine: discovery.EnginePostgres, File: "b.sql", Database: "crm"},
+	}})
+	os.WriteFile(filepath.Join(dumpDir, dbdump.ManifestName), b, 0o600)
+	g, err = s.AppRecoveryGuideFor(context.Background(), "compose:hosting", "", []string{"hosting.db/shop"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g.Databases) != 2 || g.Databases[0].Key != "hosting.db/shop" || !g.Databases[0].Single || !slices.Equal(g.Databases[0].Users, []string{"shop_user"}) || g.Databases[0].Plan != "db-main" {
+		t.Fatalf("guide databases %+v", g.Databases)
+	}
+	var titles []string
+	cmd = ""
+	for _, st := range g.Steps {
+		titles = append(titles, st.Title)
+		if st.Title == "Load the chosen databases" {
+			cmd = strings.Join(st.Commands, "\n")
+		}
+	}
+	if !strings.Contains(cmd, "'--database=hosting.db/shop' 'hosting.db=db'") || strings.Contains(cmd, "crm") || slices.ContainsFunc(titles, func(t string) bool { return strings.HasPrefix(t, "Load the databases") }) {
+		t.Fatalf("limited guide %q %v", cmd, titles)
+	}
+	if i, j := slices.Index(titles, "Load the chosen databases"), slices.Index(titles, "Check the app"); i < 0 || j < i {
+		t.Fatalf("step order %v", titles)
+	}
+	if _, err := s.AppRecoveryGuideFor(context.Background(), "compose:hosting", "", []string{"hosting.db/gone"}); err == nil {
+		t.Fatal("unknown database accepted")
+	}
 }
