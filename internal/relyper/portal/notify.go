@@ -230,7 +230,7 @@ type Notifier struct {
 	// KitReminders mails customers weekly while a repository has no
 	// recovery kit (only when the portal, where kits are made, is on).
 	KitReminders bool
-	Now       func() time.Time
+	Now          func() time.Time
 
 	mu    sync.Mutex
 	sent  map[int64]time.Time // operation ID -> sent
