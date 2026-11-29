@@ -53,7 +53,26 @@ export function AppProvider(props: { children: React.ReactNode }) {
       }
     };
     window.addEventListener("focus", handleFocus);
-    return () => window.removeEventListener("focus", handleFocus);
+    // relyper: phones often do not fire "focus" when a tab or the app comes
+    // back, and a URL typed or opened with a new #/ route only changes the
+    // hash. Both left the UI on an old config ("plan not found"). A page that
+    // Safari restores from its back/forward cache has lost its live
+    // operation stream as well, so it is loaded again.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") handleFocus();
+    };
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) window.location.reload();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("hashchange", handleFocus);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      window.removeEventListener("focus", handleFocus);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("hashchange", handleFocus);
+      window.removeEventListener("pageshow", onPageShow);
+    };
   }, []);
 
   return (

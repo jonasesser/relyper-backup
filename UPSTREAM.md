@@ -61,6 +61,7 @@ Keep this list current; it is the merge checklist.
 | `webui/src/features/settings/SettingsModal.tsx` | product name in one hint; Relyper Identity (OIDC) status card in the Authentication section | #14, #30 |
 | `webui/src/app/App.tsx` | Relyper logo, version opens the About dialog; sidebar entries and routes `/mcp` (MCP page), `/infra` (Infrastructure page) and `/customers` (Customers page); backup health summary above the dashboard; user menu at the top right (user, sign-in method, role, sign-out) instead of the logout button | #14, #17, #22, #28, #32, #33, #42 |
 | `webui/index.html` | title and favicon; viewport meta tag for phones | #14, #70 |
+| `webui/src/app/provider.tsx` | config is also reloaded when the page becomes visible again or a new `#/` route is opened from outside; a page restored from the back/forward cache is reloaded | #82 |
 | `webui/src/app/main.tsx` | renders the customer portal instead of the operator app for `#/portal` | #33 |
 | `internal/auth/auth.go`, `internal/auth/middleware.go` | `SetExternalVerifier`: bearer tokens of Relyper Identity sessions are checked before the upstream JWT | #18 |
 | `webui/src/features/auth/LoginModal.tsx` | renders `RelyperLogin` (sign-in with Relyper Identity) above the password fields; hides the password fields behind an emergency-access link while Relyper Identity is enabled | #18, #39 |
