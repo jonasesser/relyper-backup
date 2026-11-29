@@ -354,10 +354,14 @@ func (r *RepoOrchestrator) Dump(ctx context.Context, snapshotId string, snapshot
 }
 
 // UnlockIfAutoEnabled unlocks the repo if the auto unlock feature is enabled.
+//
+// relyper: stale locks are always removed, the auto_unlock setting is not
+// needed. `restic unlock` without --remove-all only deletes locks restic
+// itself considers stale (not refreshed for 30 minutes, or held by a dead
+// process on this host), so locks of running restic processes stay. A stale
+// lock left by a killed restic would otherwise make every forget, prune and
+// check fail until someone unlocks the repository by hand.
 func (r *RepoOrchestrator) UnlockIfAutoEnabled(ctx context.Context) error {
-	if !r.repoConfig.AutoUnlock {
-		return nil
-	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	ctx, flush := forwardResticLogs(ctx)

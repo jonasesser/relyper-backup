@@ -68,6 +68,9 @@ Keep this list current; it is the merge checklist.
 | `webui/package.json` | `start`, `build`, `build-windows`, `compile-i18n` run `relyper/brand-messages.mjs` first; `pnpm.overrides` for `sha.js` and `rollup` (security fixes of build tools) | #14, #38 |
 | `internal/resticinstaller/resticinstaller.go` | `RequiredResticVersion` 0.20.0 | #38 |
 | `internal/resticinstaller/verify.go` | `github.com/ProtonMail/go-crypto/openpgp` instead of the deprecated `golang.org/x/crypto/openpgp` (one argument added) | #38 |
+| `pkg/restic/restic.go` (`commandWithContext`) | a cancelled restic command gets SIGINT instead of SIGKILL so it removes its lock (`pkg/restic/relyper_cancel.go`) | #84 |
+| `internal/orchestrator/repo/repo.go` | `UnlockIfAutoEnabled` always runs `restic unlock` (stale locks only), regardless of `auto_unlock` | #84 |
+| `webui/src/features/repositories/AddRepoModal.tsx` (auto unlock) | auto-unlock toggle hidden (no effect any more) | #84 |
 | `pkg/restic/restic.go` | `toForgetFlags` adds `--keep-tag relyper-pinned` next to other keep rules; `ForgetSnapshot` refuses pinned snapshots (helpers in the Relyper-owned `pkg/restic/relyper_pin.go`; `internal/orchestrator/repo/relyper_pin.go` adds `SetPinned`) | #67 |
 | `webui/src/features/operations/OperationTreeView.tsx` | snapshot view: Pin/Unpin button, no Forget button for pinned snapshots; title and actions wrap instead of overlapping | #67, #70 |
 | `webui/src/components/layout/MainContentArea.tsx`, `webui/src/components/common/SectionCard.tsx` | smaller paddings on phones | #70 |

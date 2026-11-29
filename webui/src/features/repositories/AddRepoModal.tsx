@@ -885,12 +885,7 @@ export const AddRepoModal = ({
                   />
                 </Field>
 
-                <ToggleField
-                  checked={getField(["autoUnlock"]) || false}
-                  onChange={(v) => updateField(["autoUnlock"], v)}
-                  label={m.add_repo_modal_field_auto_unlock()}
-                  hint={m.add_repo_modal_field_auto_unlock_tooltip()}
-                />
+                {/* relyper: no auto-unlock toggle; stale locks are always removed (repo.go UnlockIfAutoEnabled) */}
 
                 <ToggleField
                   checked={getField(["shared"]) || false}

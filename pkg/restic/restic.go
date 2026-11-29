@@ -67,6 +67,7 @@ func (r *Repo) commandWithContext(ctx context.Context, args []string, opts ...Ge
 
 	cmd := exec.CommandContext(ctx, fullCmd[0], fullCmd[1:]...)
 	platformutil.SetPlatformOptions(cmd)
+	relyperGracefulCancel(cmd) // relyper: interrupt restic on cancel so it removes its lock
 	cmd.Env = append(cmd.Env, opt.extraEnv...)
 
 	return cmd

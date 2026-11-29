@@ -157,5 +157,10 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
 
 ### Fixed
 
+- A stale restic lock no longer makes every later forget, prune and check
+  fail (backups showed "!" although the snapshot was saved). Cancelled
+  restic commands are interrupted instead of killed so they remove their
+  lock, and stale locks are always removed before backup, forget, prune and
+  check; the auto-unlock toggle is gone. (#84)
 - The SFTP test no longer reports a host key mismatch when the server offers
   several key types and a different one was trusted. (#13)

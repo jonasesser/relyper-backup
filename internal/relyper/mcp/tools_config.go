@@ -235,7 +235,7 @@ type CreateRepoIn struct {
 	SFTP        *SFTPSettings     `json:"sftp,omitempty" jsonschema:"for sftp: repositories"`
 	Options     *RepoOptions      `json:"options,omitempty"`
 	Maintenance *RepoMaintenance  `json:"maintenance,omitempty" jsonschema:"prune and check schedules; default: check weekly (Sunday 03:00), prune monthly (1st, 04:00)"`
-	AutoUnlock  bool              `json:"auto_unlock,omitempty" jsonschema:"remove stale locks automatically (only if no other machine uses the repository)"`
+	AutoUnlock  bool              `json:"auto_unlock,omitempty" jsonschema:"no effect: Relyper always removes stale restic locks"`
 }
 
 type UpdateRepoIn struct {
