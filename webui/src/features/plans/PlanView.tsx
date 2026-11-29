@@ -34,32 +34,34 @@ import { useConfig } from "../../app/provider";
 import { OperationListView } from "../operations/OperationListView";
 import { OperationTreeView } from "../operations/OperationTreeView";
 import * as m from "../../paraglide/messages";
+import { isConnectionLost } from "../../relyper/network"; // relyper
 
 export const PlanView = ({ plan }: React.PropsWithChildren<{ plan: Plan }>) => {
   const [config, _] = useConfig();
   const showModal = useShowModal();
   const repo = config?.repos.find((r) => r.id === plan.repo);
 
+  // relyper: the Backup call returns only when the backup has finished.
+  // Say it is scheduled right away, and do not report a lost connection
+  // (mobile Safari: "Load failed") as a failed backup: it keeps running on
+  // the server and the list below shows its progress.
+  const startBackup = (dryRun: boolean, scheduled: string, failed: string) => {
+    backrestService
+      .backup(create(BackupRequestSchema, { value: plan.id, dryRun }))
+      .catch((e: any) => {
+        if (!isConnectionLost(e)) {
+          alerts.error(failed + e.message);
+        }
+      });
+    alerts.success(scheduled);
+  };
+
   const handleBackupNow = async () => {
-    try {
-      await backrestService.backup(
-        create(BackupRequestSchema, { value: plan.id }),
-      );
-      alerts.success(m.plan_backup_scheduled());
-    } catch (e: any) {
-      alerts.error(m.plan_error_backup() + e.message);
-    }
+    startBackup(false, m.plan_backup_scheduled(), m.plan_error_backup());
   };
 
   const handleDryRunBackup = async () => {
-    try {
-      await backrestService.backup(
-        create(BackupRequestSchema, { value: plan.id, dryRun: true }),
-      );
-      alerts.success(m.plan_dry_run_scheduled());
-    } catch (e: any) {
-      alerts.error(m.plan_dry_run_error() + e.message);
-    }
+    startBackup(true, m.plan_dry_run_scheduled(), m.plan_dry_run_error());
   };
 
   const handleUnlockNow = async () => {

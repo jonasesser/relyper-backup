@@ -8,6 +8,8 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
 
 ### Added
 
+- "Backup now" says "scheduled" right away and no longer reports a lost
+  connection (on phones: "Load failed") as a failed backup. (#81)
 - The plan of Easypanel finds its files before every backup: services added
   in Easypanel later are backed up without changing the plan; entries left
   out stay out. Existing plans of Easypanel are changed automatically. (#79)
