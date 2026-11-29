@@ -108,6 +108,60 @@ func TestSQLiteDatabases(t *testing.T) {
 	}
 }
 
+// "All, also new ones" with exclusions: the plan keeps "*" and "!name",
+// an exclusion without "*" is refused, and the list shows the plan.
+func TestAllDatabasesExcept(t *testing.T) {
+	root := t.TempDir()
+	st, err := sqlitestore.NewMemorySqliteStore(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ol, err := oplog.NewOpLog(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &v1.Config{Instance: "i", Repos: []*v1.Repo{{Id: "r", Guid: "g"}}}
+	store := &config.MemoryStore{Config: cfg}
+	s := &Service{s: Settings{DumpDir: filepath.Join(root, "dumps"), DumpCommand: "relyper-dbdump", CoverageMaxAge: 48 * time.Hour}, d: Deps{Config: store, OpLog: ol}}
+	s.inv = &discovery.Inventory{Docker: discovery.Host{Available: true}, Apps: []discovery.App{
+		{ID: "compose:hosting", Name: "hosting", Kind: discovery.KindCompose, Services: []discovery.Service{{Name: "db", State: "running", Database: &discovery.Database{Engine: discovery.EnginePostgres}}}},
+	}}
+	s.invAt = time.Now()
+	os.MkdirAll(s.InventoryDir(), 0o700)
+	os.WriteFile(filepath.Join(s.InventoryDir(), InventoryReportName), []byte("{}"), 0o600)
+	res := s.createDatabasePlans(context.Background(), []DatabaseChoice{
+		{Plan: "main", App: "compose:hosting", Service: "db", Database: "*"},
+		{Plan: "main", App: "compose:hosting", Service: "db", Database: "!legacy"},
+		{Plan: "other", App: "compose:hosting", Service: "db", Database: "!shop"},
+	}, "r", "15 */6 * * *", CreateAppPlanRequest{Retention: DefaultRetention()}, "test")
+	var errs int
+	for _, r := range res {
+		if r.Error != "" {
+			errs++
+		}
+	}
+	cfg, _ = store.Get()
+	if errs != 1 || len(cfg.Plans) != 1 {
+		t.Fatalf("results %+v, plans %d", res, len(cfg.Plans))
+	}
+	if cmd := cfg.Plans[0].Hooks[0].GetActionCommand().GetCommand(); !strings.HasSuffix(cmd, "'compose:hosting|db|*' 'compose:hosting|db|!legacy'") {
+		t.Fatalf("hook %q", cmd)
+	}
+	servers := s.databaseServers(context.Background(), s.inv, cfg)
+	if len(servers) != 1 || len(servers[0].Plans) != 0 || len(servers[0].AllPlans) != 1 || servers[0].AllPlans[0].Except[0] != "legacy" {
+		t.Fatalf("servers %+v", servers)
+	}
+	rep, err := s.Coverage(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range rep.Apps[0].Items {
+		if it.Kind == "database" && it.Name == "postgres" && !strings.Contains(it.Detail, "all databases (also new ones) except legacy") {
+			t.Errorf("item %+v", it)
+		}
+	}
+}
+
 func TestGuardOutdatedFingerprint(t *testing.T) {
 	a, b := dbdump.PolicyFingerprint(), dbdump.PolicyFingerprint()
 	if a == "" || a != b {

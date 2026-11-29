@@ -175,17 +175,17 @@ export const SetupWizard = ({
     ? new Set(choices.map((c) => c.plan)).size
     : chosen.length;
   const chosenBytes = dbMode
-    ? Object.keys(dbSel)
-        .filter((k) => dbSel[k].on)
-        .reduce((n, k) => {
-          const [app, service, db] = k.split("|");
-          const s = servers.find((x) => x.app === app && x.service === service);
-          const b =
-            db === "*"
-              ? s?.bytes
-              : s?.databases?.find((d) => d.name === db)?.bytes;
-          return n + Math.max(b ?? 0, 0);
-        }, 0)
+    ? choices.reduce((n, c) => {
+        const s = servers.find(
+          (x) => x.app === c.app && x.service === c.service,
+        );
+        const dbBytes = (name: string) =>
+          Math.max(s?.databases?.find((d) => d.name === name)?.bytes ?? 0, 0);
+        if (c.database === "*") return n + Math.max(s?.bytes ?? 0, 0);
+        // An excluded database is not in the plan.
+        if (c.database.startsWith("!")) return n - dbBytes(c.database.slice(1));
+        return n + dbBytes(c.database);
+      }, 0)
     : chosen.reduce((n, a) => n + (a.size?.bytes || 0), 0);
   const chosenComplete = dbMode
     ? servers.every((s) => s.bytes >= 0)

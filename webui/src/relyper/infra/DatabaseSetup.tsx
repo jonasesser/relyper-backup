@@ -1,7 +1,9 @@
 // relyper: step 2 of the setup wizard for "Databases only": every database
-// server with its databases, their sizes and the apps that use them. Each
-// database (or a whole Redis server) gets a checkbox and a plan; databases
-// with the same plan name end up in one database plan.
+// server with its databases, their sizes and the apps that use them. A
+// server can go into a plan with all its databases, also ones created later
+// (single databases unticked are left out); otherwise each database (or a
+// whole Redis server) gets a checkbox and a plan. Databases with the same
+// plan name end up in one database plan.
 import React, { useState } from "react";
 import {
   Badge,
@@ -43,46 +45,68 @@ const rows = (s: DatabaseServer) =>
       ? []
       : [ALL];
 
+// hasAll: the server has single databases and an "all, also new ones" row.
+export const hasAll = (s: DatabaseServer) =>
+  s.per_database && (s.databases || []).length > 0;
+
+const allKey = (s: DatabaseServer) => `${serverKey(s)}|${ALL}`;
+
 export const initialSelection = (servers: DatabaseServer[]): DbSelection => {
   const sel: DbSelection = {};
   servers.forEach((s) => {
-    const inPlan = (s.plans || []).length > 0;
+    const inPlan =
+      (s.plans || []).length > 0 ||
+      (s.all_plans || []).length > 0 ||
+      (s.databases || []).some((d) => (d.plans || []).length > 0);
+    const plan = planName(s.app_name);
+    if (hasAll(s)) sel[allKey(s)] = { on: !inPlan, plan };
     rows(s).forEach((db) => {
       const d = s.databases?.find((x) => x.name === db);
       sel[`${serverKey(s)}|${db}`] = {
+        // Under "all", a ticked database is included, an unticked one left
+        // out; without "all" it is chosen on its own. Servers already in a
+        // plan start unticked.
         on: !inPlan && !(d?.plans || []).length,
-        plan: planName(s.app_name),
+        plan,
       };
     });
   });
   return sel;
 };
 
-// toChoices turns the selection into plan choices. A server whose databases
-// are all chosen for the same plan is chosen as a whole, so databases
-// created later are dumped too.
+// toChoices turns the selection into plan choices. "All, also new ones"
+// becomes "*" plus "!name" for each unticked database; otherwise each ticked
+// database is chosen on its own.
 export const toChoices = (
   servers: DatabaseServer[],
   sel: DbSelection,
 ): DatabaseChoice[] => {
   const out: DatabaseChoice[] = [];
   servers.forEach((s) => {
-    const all = rows(s);
-    const single = all.filter(
+    const single = rows(s).filter(
       (db) => db === ALL || s.databases?.find((d) => d.name === db)?.single,
     );
-    const on = single.filter((db) => sel[`${serverKey(s)}|${db}`]?.on);
-    if (on.length === 0) return;
-    const plans = new Set(on.map((db) => sel[`${serverKey(s)}|${db}`].plan));
-    if (on.length === single.length && plans.size === 1) {
+    const all = hasAll(s) ? sel[allKey(s)] : undefined;
+    if (all?.on) {
       out.push({
-        plan: [...plans][0],
+        plan: all.plan,
         app: s.app,
         service: s.service,
         database: ALL,
       });
+      single
+        .filter((db) => !sel[`${serverKey(s)}|${db}`]?.on)
+        .forEach((db) =>
+          out.push({
+            plan: all.plan,
+            app: s.app,
+            service: s.service,
+            database: "!" + db,
+          }),
+        );
       return;
     }
+    const on = single.filter((db) => sel[`${serverKey(s)}|${db}`]?.on);
     on.forEach((db) =>
       out.push({
         plan: sel[`${serverKey(s)}|${db}`].plan,
@@ -186,6 +210,7 @@ export const DatabaseSetup = ({
       {servers.map((s) => {
         const k = serverKey(s);
         const units = rows(s);
+        const allOn = hasAll(s) && !!sel[allKey(s)]?.on;
         return (
           <Box
             key={k}
@@ -210,8 +235,53 @@ export const DatabaseSetup = ({
                 <Text color="fg.muted">used by {s.used_by!.join(", ")}</Text>
               )}
             </Flex>
+            {(s.all_plans || []).map((a) => (
+              <Badge key={a.plan} colorPalette="green" whiteSpace="normal">
+                in plan {a.plan}: all except{" "}
+                {a.except.map((x) => x.split("/").pop()).join(", ")}
+              </Badge>
+            ))}
             {s.error && <Text color="orange.500">{s.error}</Text>}
-            <Stack gap={1} mt={units.length ? 1 : 0}>
+            {hasAll(s) && (
+              <Flex
+                gap={2}
+                align="center"
+                wrap="wrap"
+                mt={1}
+                pl={{ base: 0, md: 2 }}
+              >
+                <Checkbox
+                  size="sm"
+                  checked={!!sel[allKey(s)]?.on}
+                  onCheckedChange={(e) => {
+                    // Turning "all" on ticks every database; untick the
+                    // ones to leave out.
+                    const next: DbSelection = {
+                      ...sel,
+                      [allKey(s)]: { ...sel[allKey(s)], on: !!e.checked },
+                    };
+                    if (e.checked)
+                      rows(s).forEach((db) => {
+                        const key = `${k}|${db}`;
+                        next[key] = { ...sel[key], on: true };
+                      });
+                    setSel(next);
+                  }}
+                  data-testid={`setup-all-${s.app_name}-${s.service}`}
+                >
+                  <b>All, also new ones</b>
+                </Checkbox>
+                {planSelect(
+                  allKey(s),
+                  `setup-plan-${s.app_name}-${s.service}-all`,
+                )}
+              </Flex>
+            )}
+            <Stack
+              gap={1}
+              mt={units.length ? 1 : 0}
+              pl={hasAll(s) ? { base: 6, md: 8 } : 0}
+            >
               {units.map((db) => {
                 const key = `${k}|${db}`;
                 const d = s.databases?.find((x) => x.name === db);
@@ -256,7 +326,7 @@ export const DatabaseSetup = ({
                     ))}
                     {blocked ? (
                       <Text color="fg.muted">only with the whole server</Text>
-                    ) : (
+                    ) : allOn ? null : (
                       planSelect(
                         key,
                         `setup-plan-${s.app_name}-${s.service}-${whole ? "all" : db}`,

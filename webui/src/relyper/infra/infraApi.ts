@@ -348,6 +348,8 @@ export type DatabaseServer = {
   databases?: DatabaseEntry[];
   used_by?: string[];
   plans?: string[];
+  // Plans with all databases (also new ones) except some.
+  all_plans?: { plan: string; except: string[] }[];
   error?: string;
 };
 

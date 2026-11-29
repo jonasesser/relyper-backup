@@ -25,6 +25,55 @@ import (
 // several).
 const AllDatabases = "*"
 
+// ExcludePrefix marks a database the plan leaves out of AllDatabases
+// ("!name"): every other database is dumped on its own, also ones created
+// later, but not this one.
+const ExcludePrefix = "!"
+
+// Excluded returns the excluded database of an exclusion, or "".
+func (s Selection) Excluded() string {
+	if strings.HasPrefix(s.Database, ExcludePrefix) {
+		return strings.TrimPrefix(s.Database, ExcludePrefix)
+	}
+	return ""
+}
+
+// Covers reports whether the databases chosen on a server (a plan's
+// selection there) include the database name.
+func Covers(dbs []string, name string) bool {
+	all, named, excluded := splitSelection(dbs)
+	return all && !slices.Contains(excluded, name) || slices.Contains(named, name)
+}
+
+// WholeServer reports whether the selection is the whole server without
+// exclusions (dumped as one dump of the server).
+func WholeServer(dbs []string) bool {
+	all, _, excluded := splitSelection(dbs)
+	return all && len(excluded) == 0
+}
+
+// Exclusions returns the databases excluded from all databases.
+func Exclusions(dbs []string) []string {
+	_, _, excluded := splitSelection(dbs)
+	return excluded
+}
+
+// splitSelection splits the databases chosen on one server into whether
+// all are chosen, the named ones and the excluded ones.
+func splitSelection(dbs []string) (all bool, named, excluded []string) {
+	for _, d := range dbs {
+		switch {
+		case d == AllDatabases:
+			all = true
+		case strings.HasPrefix(d, ExcludePrefix):
+			excluded = append(excluded, strings.TrimPrefix(d, ExcludePrefix))
+		default:
+			named = append(named, d)
+		}
+	}
+	return all, named, excluded
+}
+
 // Selection is one chosen database of a database plan.
 type Selection struct {
 	App      string `json:"app"`
@@ -45,7 +94,8 @@ func (s Selection) Validate() error {
 	if !serviceNameRe.MatchString(s.Service) {
 		return fmt.Errorf("invalid service name %q", s.Service)
 	}
-	if s.Database != AllDatabases && !ValidDatabaseName(s.Database) && !ValidSQLitePath(s.Database) {
+	db := strings.TrimPrefix(s.Database, ExcludePrefix)
+	if s.Database != AllDatabases && !ValidDatabaseName(db) && !ValidSQLitePath(db) {
 		return fmt.Errorf("database name %q cannot be dumped on its own; choose the whole server", s.Database)
 	}
 	return nil
@@ -200,15 +250,19 @@ func DumpSet(ctx context.Context, c *docker.Client, inv *discovery.Inventory, ke
 		// relyper: a service without a database server whose volumes hold
 		// SQLite databases ("*" = all of them, also ones added later). They
 		// are copied whether the app runs or not.
+		all, chosen, excluded := splitSelection(sv.dbs)
+		if len(excluded) > 0 && !all {
+			return nil, fmt.Errorf("%s: databases are excluded only from all databases (*)", label)
+		}
 		if svc.Database == nil {
 			found := ServiceSQLite(svc)
-			for _, want := range sv.dbs {
-				if want != AllDatabases && !slices.ContainsFunc(found, func(f SQLiteDB) bool { return f.Path == want }) {
+			for _, want := range chosen {
+				if !slices.ContainsFunc(found, func(f SQLiteDB) bool { return f.Path == want }) {
 					return nil, fmt.Errorf("%s: SQLite database %s does not exist (any more)", label, want)
 				}
 			}
 			for _, f := range found {
-				if !slices.Contains(sv.dbs, AllDatabases) && !slices.Contains(sv.dbs, f.Path) {
+				if !all && !slices.Contains(chosen, f.Path) || all && slices.Contains(excluded, f.Path) {
 					m.Unselected = append(m.Unselected, Selection{App: sv.app.ID, Service: svc.Name, Database: f.Path}.String())
 					continue
 				}
@@ -230,7 +284,7 @@ func DumpSet(ctx context.Context, c *docker.Client, inv *discovery.Inventory, ke
 		}
 		named := svc
 		named.Name = label
-		if slices.Contains(sv.dbs, AllDatabases) {
+		if all && len(excluded) == 0 {
 			d, err := dumpOne(ctx, c, named, tmp, log)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", label, err)
@@ -254,12 +308,30 @@ func DumpSet(ctx context.Context, c *docker.Client, inv *discovery.Inventory, ke
 				user = strings.TrimSpace(u)
 			}
 		}
+		// relyper: all databases except the excluded ones: every database
+		// found now (also ones created after the plan) is dumped on its own.
+		want := chosen
+		if all {
+			want = nil
+			for n := range stats {
+				if slices.Contains(e.skipDB, n) || slices.Contains(excluded, n) {
+					continue
+				}
+				if !ValidDatabaseName(n) {
+					fmt.Fprintf(log, "%s: database %q has characters that cannot be dumped on its own; it is not in this plan\n", label, n)
+					continue
+				}
+				want = append(want, n)
+			}
+			sort.Strings(want)
+			fmt.Fprintf(log, "%s: all databases except %s: %s\n", label, strings.Join(excluded, ", "), strings.Join(want, ", "))
+		}
 		for n := range stats {
-			if !slices.Contains(sv.dbs, n) && !slices.Contains(e.skipDB, n) {
+			if !slices.Contains(want, n) && !slices.Contains(e.skipDB, n) {
 				m.Unselected = append(m.Unselected, Selection{App: sv.app.ID, Service: svc.Name, Database: n}.String())
 			}
 		}
-		for _, db := range sv.dbs {
+		for _, db := range want {
 			count, ok := stats[db]
 			if !ok {
 				return nil, fmt.Errorf("%s: database %s does not exist (any more)", label, db)

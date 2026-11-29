@@ -341,7 +341,12 @@ database is dumped on its own, together with its users, their password
 hashes and rights (PostgreSQL and MySQL/MariaDB in `*.roles.sql`, MongoDB
 inside the dump); the restore script creates missing users, which then log
 in with their old passwords. A chosen database that no longer exists fails
-the backup. Databases found on a server that no plan chooses are shown as
+the backup. "All, also new ones" chooses every database of a server,
+including databases (or SQLite files) created later; databases unticked
+below it are left out (hook arguments `app|service|*` and
+`app|service|!name`), and every other database found at backup time is
+dumped on its own. App plans always dump all databases of the app, also new
+ones. Databases found on a server that no plan chooses are shown as
 unprotected in the coverage after the first dump. Redis is always dumped as
 a whole server. SQLite databases in an app's volumes (found by their file
 header) are listed like a server with one entry per file: the app plan or a

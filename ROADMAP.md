@@ -75,7 +75,7 @@ Details: `MCP.md`.
 | Consistent dumps with the databases' own tools | done | #20 – `relyper-dbdump`, run as a hook right before each backup; passwords stay inside the database container |
 | Dump manifest with checksums and counts | done | #20 |
 | Restore verification in a throwaway container | done | #20, #21 – from the snapshot, compares tables/collections/keys |
-| Per-database selection and database plans | done | #53, #73, #74, #76 – servers listed with their databases (size, users, apps that use them); database plans from single databases or whole servers, freely grouped; single databases dumped with their users (password hashes, rights); app recovery loads them, chosen one by one; works through the Docker guard |
+| Per-database selection and database plans | done | #53, #73, #74, #76, #78 – "all, also new ones" per server with exclusions; servers listed with their databases (size, users, apps that use them); database plans from single databases or whole servers, freely grouped; single databases dumped with their users (password hashes, rights); app recovery loads them, chosen one by one; works through the Docker guard |
 | SQLite inside app volumes | done | listed like other databases (size, tables), consistent copy with `VACUUM INTO` and integrity check before each backup, in app plans and database plans, restore test, restore script copies a file back |
 | Other engines (MSSQL, …) | open | backed up as files; no consistency guarantee |
 

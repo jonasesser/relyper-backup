@@ -411,7 +411,7 @@ func (s *Service) Coverage(ctx context.Context) (*CoverageReport, error) {
 				srvApp, srvName := serverOf(inv, app, svc)
 				for _, p := range sets {
 					dbs := p.selects(srvApp, srvName)
-					if !slices.Contains(dbs, dbdump.AllDatabases) && !slices.Contains(dbs, db.Path) {
+					if !dbdump.Covers(dbs, db.Path) {
 						continue
 					}
 					it := mergeItem(item, s.evaluate(cfg, runs, []*v1.Plan{p.plan}, dbdump.Dir(p.dir, p.key), now))

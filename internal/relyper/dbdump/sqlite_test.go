@@ -122,6 +122,32 @@ func TestDumpSetSQLite(t *testing.T) {
 	if err != nil || len(m.Dumps) != 2 {
 		t.Fatalf("all: %+v %v", m, err)
 	}
+	// All except one; a database added later is in the next dump.
+	newer := filepath.Join(vol, "user-files/group-2.sqlite")
+	if out, err := exec.Command(SQLiteTool, newer, "CREATE TABLE c(z);").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	app.Services[0].Data[0].SQLite = append(app.Services[0].Data[0].SQLite, "user-files/group-2.sqlite")
+	inv = &discovery.Inventory{Apps: []discovery.App{*app}}
+	m, err = DumpSet(context.Background(), nil, inv, "dbset:budget", []Selection{{App: app.ID, Service: "budget", Database: AllDatabases}, {App: app.ID, Service: "budget", Database: ExcludePrefix + one}}, base, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, d := range m.Dumps {
+		got = append(got, d.Database)
+	}
+	if strings.Join(got, ",") != "server-files/account.sqlite,user-files/group-2.sqlite" || len(m.Unselected) != 1 {
+		t.Fatalf("all except one: %v, unselected %v", got, m.Unselected)
+	}
+	// An exclusion needs "all".
+	if _, err := DumpSet(context.Background(), nil, inv, "dbset:budget", []Selection{{App: app.ID, Service: "budget", Database: ExcludePrefix + one}}, base, nil); err == nil {
+		t.Fatal("exclusion without all accepted")
+	}
+	dbs := []string{AllDatabases, ExcludePrefix + "legacy"}
+	if !Covers(dbs, "shop") || Covers(dbs, "legacy") || WholeServer(dbs) || !WholeServer([]string{AllDatabases}) || Covers([]string{"a"}, "b") {
+		t.Fatal("Covers/WholeServer")
+	}
 }
 
 func TestValidSQLitePath(t *testing.T) {

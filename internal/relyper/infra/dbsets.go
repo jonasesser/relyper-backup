@@ -114,6 +114,7 @@ func serverOf(inv *discovery.Inventory, app discovery.App, svc discovery.Service
 func (s *Service) setCoverage(cfg *v1.Config, runs map[string]planRun, sets []dbSetPlan, appID, service string, base CoverageItem, now time.Time) (*CoverageItem, []CoverageItem) {
 	var best *CoverageItem
 	chosen := map[string]bool{}
+	leftOut := map[string]string{} // excluded database -> plan
 	whole := false
 	var unselected []string
 	for _, p := range sets {
@@ -124,14 +125,22 @@ func (s *Service) setCoverage(cfg *v1.Config, runs map[string]planRun, sets []db
 		dir := dbdump.Dir(p.dir, p.key)
 		it := mergeItem(base, s.evaluate(cfg, runs, []*v1.Plan{p.plan}, dir, now))
 		it.Path = dir
-		if slices.Contains(dbs, dbdump.AllDatabases) {
+		if dbdump.WholeServer(dbs) {
 			whole = true
 			it.Detail = joinDetail("whole server in database plan "+p.plan.Id, it.Detail)
 		} else {
+			what := "databases " + strings.Join(dbs, ", ")
+			if ex := dbdump.Exclusions(dbs); len(ex) > 0 {
+				// relyper: all databases, also new ones, except ex.
+				what = "all databases (also new ones) except " + strings.Join(ex, ", ")
+				for _, x := range ex {
+					leftOut[x] = p.plan.Id
+				}
+			}
 			for _, d := range dbs {
 				chosen[d] = true
 			}
-			it.Detail = joinDetail("databases "+strings.Join(dbs, ", ")+" in database plan "+p.plan.Id, it.Detail)
+			it.Detail = joinDetail(what+" in database plan "+p.plan.Id, it.Detail)
 			if m := p.manifest(); m != nil {
 				for _, u := range m.Unselected {
 					if x, err := dbdump.ParseSelection(u); err == nil && x.App == appID && x.Service == service {
@@ -152,8 +161,11 @@ func (s *Service) setCoverage(cfg *v1.Config, runs map[string]planRun, sets []db
 	sort.Strings(unselected)
 	for _, d := range slices.Compact(unselected) {
 		if !chosen[d] {
-			missing = append(missing, CoverageItem{Service: base.Service, Kind: "database", Name: base.Name + " " + d, State: StateUnprotected,
-				Detail: "database " + d + " on this server is in no database plan"})
+			detail := "database " + d + " on this server is in no database plan"
+			if p := leftOut[d]; p != "" {
+				detail = "left out of database plan " + p
+			}
+			missing = append(missing, CoverageItem{Service: base.Service, Kind: "database", Name: base.Name + " " + d, State: StateUnprotected, Detail: detail})
 		}
 	}
 	return best, missing
@@ -183,7 +195,16 @@ type DatabaseServer struct {
 	UsedBy []string `json:"used_by,omitempty"`
 	// Plans are existing plans that dump the whole server.
 	Plans []string `json:"plans,omitempty"`
-	Error string   `json:"error,omitempty"`
+	// AllPlans are existing plans that dump all databases (also new ones)
+	// except some.
+	AllPlans []AllPlan `json:"all_plans,omitempty"`
+	Error    string    `json:"error,omitempty"`
+}
+
+// AllPlan is a plan with all databases of a server except Except.
+type AllPlan struct {
+	Plan   string   `json:"plan"`
+	Except []string `json:"except"`
 }
 
 // DatabaseEntry is one database on a server.
@@ -229,8 +250,11 @@ func (s *Service) databaseServers(ctx context.Context, inv *discovery.Inventory,
 				}
 			}
 			for _, p := range sets {
-				if slices.Contains(p.selects(a.ID, svc.Name), dbdump.AllDatabases) {
+				if dbdump.WholeServer(p.selects(a.ID, svc.Name)) {
 					ds.Plans = append(ds.Plans, p.plan.Id)
+				}
+				if ex := dbdump.Exclusions(p.selects(a.ID, svc.Name)); len(ex) > 0 {
+					ds.AllPlans = append(ds.AllPlans, AllPlan{Plan: p.plan.Id, Except: ex})
 				}
 			}
 			if svc.State != "running" || s.docker == nil {
@@ -242,7 +266,7 @@ func (s *Service) databaseServers(ctx context.Context, inv *discovery.Inventory,
 				for _, d := range info.Databases {
 					e := DatabaseEntry{DatabaseInfo: d}
 					for _, p := range sets {
-						if slices.Contains(p.selects(a.ID, svc.Name), d.Name) {
+						if dbdump.Covers(p.selects(a.ID, svc.Name), d.Name) {
 							e.Plans = append(e.Plans, p.plan.Id)
 						}
 					}
@@ -284,8 +308,11 @@ func (s *Service) databaseServers(ctx context.Context, inv *discovery.Inventory,
 			}
 			ds := DatabaseServer{App: a.ID, AppName: a.Name, Service: svc.Name, Engine: discovery.EngineSQLite, State: svc.State, PerDatabase: true}
 			for _, p := range sets {
-				if slices.Contains(p.selects(a.ID, svc.Name), dbdump.AllDatabases) {
+				if dbdump.WholeServer(p.selects(a.ID, svc.Name)) {
 					ds.Plans = append(ds.Plans, p.plan.Id)
+				}
+				if ex := dbdump.Exclusions(p.selects(a.ID, svc.Name)); len(ex) > 0 {
+					ds.AllPlans = append(ds.AllPlans, AllPlan{Plan: p.plan.Id, Except: ex})
 				}
 			}
 			for _, p := range cfg.GetPlans() {
@@ -301,7 +328,7 @@ func (s *Service) databaseServers(ctx context.Context, inv *discovery.Inventory,
 				e := DatabaseEntry{DatabaseInfo: dbdump.DatabaseInfo{Name: f.Path, Label: f.Rel, Objects: objects, Bytes: dbdump.SQLiteSize(f.Path), Single: dbdump.ValidSQLitePath(f.Path)}}
 				ds.Bytes += max(e.Bytes, 0)
 				for _, p := range sets {
-					if slices.Contains(p.selects(a.ID, svc.Name), f.Path) {
+					if dbdump.Covers(p.selects(a.ID, svc.Name), f.Path) {
 						e.Plans = append(e.Plans, p.plan.Id)
 					}
 				}
@@ -365,7 +392,23 @@ func (s *Service) createDatabasePlans(ctx context.Context, choices []DatabaseCho
 			byPlan[name] = append(byPlan[name], x)
 		}
 	}
+	// relyper: an exclusion only makes sense next to "all databases" of the
+	// same server in the same plan.
 	for _, name := range names {
+		var kept []dbdump.Selection
+		for _, x := range byPlan[name] {
+			if x.Excluded() != "" && !slices.Contains(byPlan[name], dbdump.Selection{App: x.App, Service: x.Service, Database: dbdump.AllDatabases}) {
+				out = append(out, SetupResult{App: x.App, Error: fmt.Sprintf("%s: %s is excluded but all databases of %s are not in plan %s", x.App, x.Excluded(), x.Service, name)})
+				continue
+			}
+			kept = append(kept, x)
+		}
+		byPlan[name] = kept
+	}
+	for _, name := range names {
+		if len(byPlan[name]) == 0 {
+			continue
+		}
 		key := DatabasePlanKey(name)
 		res := SetupResult{App: key}
 		p, err := s.createDatabasePlan(ctx, name, byPlan[name], repo, cron, req, actor)
@@ -392,7 +435,8 @@ func checkChoice(inv *discovery.Inventory, x dbdump.Selection) error {
 		return fmt.Errorf("%s has no database service %s", a.Name, x.Service)
 	}
 	if a.Services[i].Database == nil {
-		if x.Database != dbdump.AllDatabases && !slices.ContainsFunc(dbdump.ServiceSQLite(a.Services[i]), func(f dbdump.SQLiteDB) bool { return f.Path == x.Database }) {
+		// An excluded file may be gone already; a named one must exist.
+		if x.Database != dbdump.AllDatabases && x.Excluded() == "" && !slices.ContainsFunc(dbdump.ServiceSQLite(a.Services[i]), func(f dbdump.SQLiteDB) bool { return f.Path == x.Database }) {
 			return fmt.Errorf("%s.%s: no SQLite database %s", a.Name, x.Service, x.Database)
 		}
 		return nil

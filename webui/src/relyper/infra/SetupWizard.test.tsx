@@ -6,6 +6,11 @@ import { renderWithProviders } from "../../test/render";
 import { ConfigSchema, RepoSchema } from "../../../gen/ts/v1/config_pb";
 import { SetupWizard } from "./SetupWizard";
 
+// jsdom has no PointerEvent; the checkbox code creates one on blur.
+if (typeof window.PointerEvent === "undefined") {
+  (window as any).PointerEvent = MouseEvent;
+}
+
 const json = (body: unknown) =>
   new Response(JSON.stringify(body), {
     headers: { "Content-Type": "application/json" },
@@ -259,20 +264,13 @@ describe("SetupWizard", () => {
     // Redis is chosen as a whole and is already in a plan.
     expect(list).toHaveTextContent("in plan db-cache");
     expect(screen.queryByText(/recovery report/)).toBeNull();
-    // Both databases in one plan: the whole server.
+    // By default all databases, also new ones: one plan.
     expect(screen.getByTestId("setup-create")).toHaveTextContent(
       "Create 1 plan",
     );
-    // Put the shop database into a plan of its own.
-    fireEvent.change(screen.getByTestId("setup-new-plan"), {
-      target: { value: "Customers" },
-    });
-    fireEvent.click(screen.getByTestId("setup-add-plan"));
-    fireEvent.change(screen.getByTestId("setup-plan-hosting-db-shop"), {
-      target: { value: "customers" },
-    });
-    expect(screen.getByTestId("setup-create")).toHaveTextContent(
-      "Create 2 plans",
+    expect(screen.queryByTestId("setup-plan-hosting-db-shop")).toBeNull();
+    expect(screen.getByTestId("setup-all-hosting-db")).toHaveTextContent(
+      "All, also new ones",
     );
     fireEvent.click(screen.getByTestId("setup-create"));
     await screen.findByTestId("setup-results");
@@ -287,13 +285,7 @@ describe("SetupWizard", () => {
           plan: "hosting",
           app: "compose:hosting",
           service: "db",
-          database: "budget",
-        },
-        {
-          plan: "customers",
-          app: "compose:hosting",
-          service: "db",
-          database: "shop",
+          database: "*",
         },
       ],
     });

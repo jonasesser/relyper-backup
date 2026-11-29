@@ -59,11 +59,31 @@ describe("DatabaseSetup", () => {
       screen.getByTestId("setup-server-database-database"),
     ).toHaveTextContent("3 collections");
     expect(screen.getByTestId("guard-outdated")).toBeInTheDocument();
-    // All databases of the volume chosen: the plan takes all of them.
+    expect(screen.getByTestId("setup-all-budget-budget")).toHaveTextContent(
+      "All, also new ones",
+    );
+    // By default all databases, also new ones.
     expect(toChoices(servers, sel)[0]).toMatchObject({
       plan: "budget",
       service: "budget",
       database: "*",
     });
+  });
+
+  it("leaves unticked databases out of all", () => {
+    const sel = initialSelection(servers);
+    const shop = "easypanel:hosting_database|database|shop";
+    const all = "easypanel:hosting_database|database|*";
+    expect(
+      toChoices(servers, { ...sel, [shop]: { ...sel[shop], on: false } })
+        .filter((c) => c.service === "database")
+        .map((c) => c.database),
+    ).toEqual(["*", "!shop"]);
+    // Without "all", ticked databases are chosen one by one.
+    expect(
+      toChoices(servers, { ...sel, [all]: { ...sel[all], on: false } })
+        .filter((c) => c.service === "database")
+        .map((c) => c.database),
+    ).toEqual(["shop"]);
   });
 });
