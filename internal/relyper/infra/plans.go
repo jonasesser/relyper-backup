@@ -12,6 +12,7 @@ import (
 	v1 "github.com/garethgeorge/backrest/gen/go/v1"
 	"github.com/garethgeorge/backrest/internal/relyper/dbdump"
 	"github.com/garethgeorge/backrest/internal/relyper/discovery"
+	"github.com/garethgeorge/backrest/internal/relyper/easypanel"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -23,10 +24,14 @@ type AppPlan struct {
 	Paths       []string `json:"paths"`
 	DumpDir     string   `json:"dump_dir,omitempty"`
 	HookCommand string   `json:"hook_command,omitempty"`
-	Databases   []string `json:"databases,omitempty"`
-	Skipped     []string `json:"skipped,omitempty"` // data that cannot be backed up from here, with the reason
-	Warnings    []string `json:"warnings,omitempty"`
-	Notes       []string `json:"notes,omitempty"` // information, no problem
+	// PathsHook lists the Easypanel files into PathsFile right before every
+	// backup; the plan reads that list (plan of Easypanel itself only).
+	PathsHook string   `json:"paths_hook,omitempty"`
+	PathsFile string   `json:"paths_file,omitempty"`
+	Databases []string `json:"databases,omitempty"`
+	Skipped   []string `json:"skipped,omitempty"` // data that cannot be backed up from here, with the reason
+	Warnings  []string `json:"warnings,omitempty"`
+	Notes     []string `json:"notes,omitempty"` // information, no problem
 	// Items is everything the plan can back up, with a default choice.
 	// Paths holds the chosen ones; Excludes the paths of items that are
 	// not chosen but lie inside a chosen directory.
@@ -47,9 +52,12 @@ type PlanItem struct {
 	Label   string `json:"label"`
 	Class   string `json:"class,omitempty"`
 	// Selected is the default choice; Required items cannot be left out.
-	Selected bool   `json:"selected"`
-	Required bool   `json:"required,omitempty"`
-	Note     string `json:"note,omitempty"`
+	Selected bool `json:"selected"`
+	Required bool `json:"required,omitempty"`
+	// Auto items are found again before every backup (PathsHook): a chosen
+	// one is not in Paths, a left out one is excluded.
+	Auto bool   `json:"auto,omitempty"`
+	Note string `json:"note,omitempty"`
 }
 
 var planIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)
@@ -115,9 +123,20 @@ func (s *Service) ProposeAppPlan(ctx context.Context, appID string) (*AppPlan, e
 			}
 			found = true
 			if app.Kind == discovery.KindSystem {
+				// relyper: the default files are listed again right before
+				// every backup, so services added later are backed up too.
+				if p.PathsHook == "" {
+					if !safeHookPath.MatchString(d.BackupPath) || !safeHookPath.MatchString(s.s.DumpDir) {
+						return nil, errors.New("the Easypanel or dump directory contains characters that are not allowed")
+					}
+					dir := filepath.Join(s.s.DumpDir, easypanel.PathsDir)
+					p.PathsFile = filepath.Join(dir, easypanel.PathsFileName)
+					p.PathsHook = fmt.Sprintf("%s easypanel-paths --root '%s' --out '%s'", s.s.DumpCommand, d.BackupPath, p.PathsFile)
+					add(PlanItem{Path: dir, Kind: "easypanel", Label: "list of the Easypanel files taken (made again right before every backup)", Selected: true, Required: true})
+				}
 				for _, e := range easypanelEntries(d.BackupPath) {
 					label, wanted := easypanelEntryLabel(filepath.Base(e))
-					it := PlanItem{Path: e, Kind: "easypanel", Label: label, Selected: wanted}
+					it := PlanItem{Path: e, Kind: "easypanel", Label: label, Selected: wanted, Auto: wanted}
 					if !wanted {
 						it.Note = "not needed to set Easypanel up again; choose it if you want it"
 					}
@@ -128,12 +147,13 @@ func (s *Service) ProposeAppPlan(ctx context.Context, appID string) (*AppPlan, e
 				for _, ps := range easypanelFolders(d.BackupPath) {
 					items, src := easypanelRestoreItems(filepath.Join(d.BackupPath, "projects", ps[0], ps[1]), ps[0], ps[1], easypanelImage(inv, ps[0], ps[1]))
 					for _, it := range items {
+						it.Auto = true
 						add(it)
 					}
 					p.Sources = append(p.Sources, src)
 				}
 				p.ExcludePatterns = easypanelBuildPatterns
-				p.Notes = append(p.Notes, "Code is backed up only for services whose code was uploaded (no Git, no image or template); see the sources list. Git data, dependencies and build output ("+strings.Join(easypanelBuildPatterns, ", ")+") are excluded everywhere in this plan.")
+				p.Notes = append(p.Notes, "New services are found before every backup and backed up automatically.", "Code is backed up only for services whose code was uploaded (no Git, no image or template); see the sources list. Git data, dependencies and build output ("+strings.Join(easypanelBuildPatterns, ", ")+") are excluded everywhere in this plan.")
 				continue
 			}
 			// The service folder: code/ holds the source Easypanel builds
@@ -233,12 +253,12 @@ func (p *AppPlan) choose(selected []string) error {
 	}
 	p.Paths, p.Excludes = nil, nil
 	for _, it := range p.Items {
-		if it.Selected {
+		if it.Selected && !it.Auto {
 			p.Paths = append(p.Paths, it.Path)
 		}
 	}
 	for _, it := range p.Items {
-		if !it.Selected && underAnyPath(it.Path, p.Paths) {
+		if !it.Selected && (it.Auto || underAnyPath(it.Path, p.Paths)) {
 			p.Excludes = append(p.Excludes, it.Path)
 		}
 	}
@@ -284,23 +304,6 @@ func isEasypanelApp(inv *discovery.Inventory, app *discovery.App) bool {
 		}
 	}
 	return false
-}
-
-// easypanelEntries lists the entries of an Easypanel directory without the
-// projects directory (app data is in the app plans).
-func easypanelEntries(dir string) []string {
-	ents, err := os.ReadDir(dir)
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, e := range ents {
-		if e.Name() == "projects" {
-			continue
-		}
-		out = append(out, filepath.Join(dir, e.Name()))
-	}
-	return out
 }
 
 // CreateAppPlanRequest creates a plan for an app.
@@ -364,11 +367,14 @@ func (s *Service) CreateAppPlan(ctx context.Context, req CreateAppPlanRequest, a
 		if err := os.MkdirAll(p.DumpDir, 0o700); err != nil {
 			return nil, fmt.Errorf("creating the dump directory: %w", err)
 		}
-		plan.Hooks = []*v1.Hook{{
-			Conditions: []v1.Hook_Condition{v1.Hook_CONDITION_SNAPSHOT_START},
-			OnError:    v1.Hook_ON_ERROR_FATAL,
-			Action:     &v1.Hook_ActionCommand{ActionCommand: &v1.Hook_Command{Command: p.HookCommand}},
-		}}
+		plan.Hooks = append(plan.Hooks, startHook(p.HookCommand))
+	}
+	if p.PathsHook != "" {
+		if err := os.MkdirAll(filepath.Dir(p.PathsFile), 0o700); err != nil {
+			return nil, fmt.Errorf("creating the dump directory: %w", err)
+		}
+		plan.Hooks = append(plan.Hooks, startHook(p.PathsHook))
+		plan.BackupFlags = append([]string{filesFromFlag + p.PathsFile}, plan.BackupFlags...)
 	}
 	if err := s.addPlan(plan, req.RepoID); err != nil {
 		s.record(actor, "app_plan.create", "error", req.AppID+": "+err.Error())
@@ -376,6 +382,22 @@ func (s *Service) CreateAppPlan(ctx context.Context, req CreateAppPlanRequest, a
 	}
 	s.record(actor, "app_plan.create", "ok", fmt.Sprintf("%s -> plan %s, repository %s, %d paths", req.AppID, plan.Id, req.RepoID, len(plan.Paths)))
 	return p, nil
+}
+
+// filesFromFlag makes restic read the paths the PathsHook listed.
+const filesFromFlag = "--files-from-verbatim="
+
+// safeHookPath is a path that can be put into a hook command in quotes.
+var safeHookPath = regexp.MustCompile(`^/[A-Za-z0-9_./-]+$`)
+
+// startHook runs command right before the backup; a failure fails the
+// backup.
+func startHook(command string) *v1.Hook {
+	return &v1.Hook{
+		Conditions: []v1.Hook_Condition{v1.Hook_CONDITION_SNAPSHOT_START},
+		OnError:    v1.Hook_ON_ERROR_FATAL,
+		Action:     &v1.Hook_ActionCommand{ActionCommand: &v1.Hook_Command{Command: command}},
+	}
 }
 
 // addPlan adds a new plan to the configuration.
@@ -445,125 +467,29 @@ func easypanelServices(inv *discovery.Inventory, app *discovery.App) [][2]string
 	return out
 }
 
-// easypanelFolders lists the (project, service) folders below
-// <dir>/projects, also of services that are not running.
-func easypanelFolders(dir string) [][2]string {
-	var out [][2]string
-	projects, _ := os.ReadDir(filepath.Join(dir, "projects"))
-	for _, pr := range projects {
-		if !pr.IsDir() {
-			continue
-		}
-		svcs, _ := os.ReadDir(filepath.Join(dir, "projects", pr.Name()))
-		for _, sv := range svcs {
-			if sv.IsDir() {
-				out = append(out, [2]string{pr.Name(), sv.Name()})
-			}
-		}
-	}
-	return out
-}
-
-// easypanelBuildPatterns are rebuilt on deploy: Git data, dependencies and
-// build output.
-var easypanelBuildPatterns = []string{".git", "node_modules", ".next", ".nuxt", ".svelte-kit", ".turbo", "dist", "build", ".cache", "__pycache__", ".venv", "venv", "target"}
-
-// deployFile matches the files needed to deploy a service again.
-var deployFile = regexp.MustCompile(`(?i)^(\.env.*|.*compose.*\.ya?ml|dockerfile.*|containerfile|.*\.dockerfile|nixpacks\.toml|procfile|caddyfile|.*\.conf)$`)
+// relyper: the Easypanel file selection lives in internal/relyper/easypanel,
+// shared with the hook that lists the files before every backup.
 
 // ServiceSource is where the code of an Easypanel service comes from.
-type ServiceSource struct {
-	Service string `json:"service"` // project/service
-	// Source: git, upload, image, unknown.
-	Source string `json:"source"`
-	Image  string `json:"image,omitempty"`
-	Code   bool   `json:"code"` // code/ is backed up
-	Reason string `json:"reason"`
-}
+type ServiceSource = easypanel.Source
 
-// easypanelImage returns the image of a running Easypanel service.
+var easypanelBuildPatterns = easypanel.BuildPatterns
+
+func easypanelEntries(dir string) []string           { return easypanel.Entries(dir) }
+func easypanelFolders(dir string) [][2]string        { return easypanel.Folders(dir) }
+func easypanelEntryLabel(name string) (string, bool) { return easypanel.EntryLabel(name) }
+
 func easypanelImage(inv *discovery.Inventory, project, service string) string {
-	if a := inv.Find(discovery.KindEasypanel + ":" + project + "_" + service); a != nil {
-		for _, sv := range a.Services {
-			if sv.Image != "" {
-				return sv.Image
-			}
-		}
-	}
-	return ""
-}
-
-// easypanelSource tells where a service's code comes from. Easypanel builds
-// services from Git or uploaded code into images named easypanel/<project>/
-// <service>; services from a Docker image or an app template run that image.
-func easypanelSource(codeDir, image string) (string, string) {
-	if st, err := os.Stat(filepath.Join(codeDir, ".git")); err == nil && st.IsDir() {
-		return "git", "from Git; fetched again on deploy"
-	}
-	switch {
-	case image == "":
-		return "unknown", "service not running, source unknown; only deployment files"
-	case strings.HasPrefix(image, "easypanel/"):
-		return "upload", "uploaded or written in Easypanel (built by Easypanel, no Git)"
-	default:
-		return "image", "runs the image " + image + " (Docker image or app template); nothing to keep"
-	}
+	return easypanel.Images(inv)(project, service)
 }
 
 // easypanelRestoreItems returns what the Easypanel plan takes from a service
-// folder: the deployment files at the top of code/ and the files at the top
-// of the service folder; the whole code/ only for code that was uploaded
-// (build output is excluded by easypanelBuildPatterns). Never volumes/ or
-// other folders, which hold mounted app data.
+// folder by default (see easypanel.RestoreItems).
 func easypanelRestoreItems(dir, project, service, image string) ([]PlanItem, ServiceSource) {
-	name := project + "/" + service
-	svc := project + "_" + service
-	codeDir := filepath.Join(dir, "code")
-	source, reason := easypanelSource(codeDir, image)
-	src := ServiceSource{Service: name, Source: source, Image: image, Reason: reason}
-	var out []PlanItem
-	ents, err := os.ReadDir(dir)
-	if err != nil {
-		return nil, src
-	}
-	for _, e := range ents {
-		p := filepath.Join(dir, e.Name())
-		switch {
-		case e.Name() == "code" && e.IsDir():
-			if source == "upload" {
-				src.Code = true
-				out = append(out, PlanItem{Path: p, Kind: "config", Service: svc, Label: name + ": code/ (uploaded, no Git; without dependencies and build output)", Selected: true})
-				continue
-			}
-			files, _ := os.ReadDir(p)
-			for _, f := range files {
-				if f.Type().IsRegular() && deployFile.MatchString(f.Name()) {
-					out = append(out, PlanItem{Path: filepath.Join(p, f.Name()), Kind: "config", Service: svc, Label: name + ": " + f.Name() + " (deployment file; code " + source + ")", Selected: true})
-				}
-			}
-		case e.Type().IsRegular():
-			out = append(out, PlanItem{Path: p, Kind: "config", Service: svc, Label: name + ": " + e.Name(), Selected: true})
-		}
-		// volumes/ and other folders (data/, mounts) hold data the service
-		// mounts; it belongs to the plan of the app.
+	items, src := easypanel.RestoreItems(dir, project, service, image)
+	out := make([]PlanItem, 0, len(items))
+	for _, it := range items {
+		out = append(out, PlanItem{Path: it.Path, Kind: "config", Service: it.Service, Label: it.Label, Selected: true})
 	}
 	return out, src
-}
-
-// easypanelEntryLabel says what an entry of /etc/easypanel holds.
-func easypanelEntryLabel(name string) (string, bool) {
-	switch name {
-	case "data":
-		return "Easypanel settings database: projects, services, environment variables, domains, ports, deploy sources", true
-	case "traefik":
-		return "Easypanel: Traefik routes and TLS certificates (domains)", true
-	case "backups":
-		return "Easypanel's own backup files (database backups made by Easypanel)", false
-	case "actions":
-		return "Easypanel deploy and action history (logs)", false
-	case "logs", "tmp", "cache":
-		return "Easypanel " + name + "/", false
-	default:
-		return "Easypanel: " + name, true
-	}
 }

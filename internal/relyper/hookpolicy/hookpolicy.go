@@ -33,6 +33,10 @@ var dbdumpCommand = regexp.MustCompile(`^(/[A-Za-z0-9_./-]+/)?relyper-dbdump dum
 // excluded from "*")
 var dbsetCommand = regexp.MustCompile(`^(/[A-Za-z0-9_./-]+/)?relyper-dbdump dump --dir '/[A-Za-z0-9_./-]+' 'dbset:[A-Za-z0-9][A-Za-z0-9_.-]{0,127}'( '[a-z_]+:[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\|[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\|(\*|!?[A-Za-z0-9_][A-Za-z0-9_.@-]{0,127}|!?/[A-Za-z0-9_.@+/-]{1,1000})')+$`)
 
+// easypanelPathsCommand is the hook of the plan of Easypanel itself: it
+// lists the Easypanel files right before every backup.
+var easypanelPathsCommand = regexp.MustCompile(`^(/[A-Za-z0-9_./-]+/)?relyper-dbdump easypanel-paths --root '/[A-Za-z0-9_./-]+' --out '/[A-Za-z0-9_./-]+'$`)
+
 // appexportCommand is what internal/relyper/portal writes into a customer's
 // Relyper Budget plan: relyper-appexport budget --dir '<dir>' '<user id>'.
 var appexportCommand = regexp.MustCompile(`^(/[A-Za-z0-9_./-]+/)?relyper-appexport budget --dir '/[A-Za-z0-9_./-]+' '[A-Za-z0-9_-]{1,128}'$`)
@@ -53,8 +57,8 @@ func Check(command string) error {
 	if Mode() == ModeAll {
 		return nil
 	}
-	if c := strings.TrimSpace(command); dbdumpCommand.MatchString(c) || dbsetCommand.MatchString(c) || appexportCommand.MatchString(c) {
+	if c := strings.TrimSpace(command); dbdumpCommand.MatchString(c) || dbsetCommand.MatchString(c) || easypanelPathsCommand.MatchString(c) || appexportCommand.MatchString(c) {
 		return nil
 	}
-	return fmt.Errorf("command hook refused: RELYPER_HOOK_COMMANDS=%s allows only the relyper-dbdump command of app plans and the relyper-appexport command of customer plans", ModeDBDump)
+	return fmt.Errorf("command hook refused: RELYPER_HOOK_COMMANDS=%s allows only the relyper-dbdump commands of app plans and the relyper-appexport command of customer plans", ModeDBDump)
 }

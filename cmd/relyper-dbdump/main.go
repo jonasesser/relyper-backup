@@ -4,6 +4,9 @@
 //	relyper-dbdump dump --dir /data/relyper/dumps compose:shop
 //	relyper-dbdump dump --dir /data/relyper/dumps dbset:main 'compose:shop|db|shop' 'compose:crm|mongo|*'
 //
+// relyper-dbdump easypanel-paths lists the Easypanel files of the plan of
+// Easypanel itself (see easypanel.go).
+//
 // The second form is a database plan: it dumps the chosen databases
 // (app|service|database, "*" for the whole server) into <dir>/<key>.
 //
@@ -28,6 +31,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) >= 2 && os.Args[1] == "easypanel-paths" {
+		easypanelPaths(os.Args[2:])
+		return
+	}
 	if len(os.Args) < 2 || os.Args[1] != "dump" {
 		fmt.Fprintln(os.Stderr, "usage: relyper-dbdump dump --dir <dump directory> <app id>")
 		os.Exit(2)

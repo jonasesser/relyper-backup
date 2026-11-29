@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/garethgeorge/backrest/internal/relyper/discovery"
+	"github.com/garethgeorge/backrest/internal/relyper/easypanel"
 )
 
 func TestProposeAppPlanItems(t *testing.T) {
@@ -133,9 +134,26 @@ func TestProposeEasypanelSystemPlan(t *testing.T) {
 	// dependencies. volumes/ never.
 	want := []string{filepath.Join(ep, "data"), filepath.Join(ep, "traefik"),
 		filepath.Join(code, ".env"), filepath.Join(code, "Dockerfile"), filepath.Join(code, "docker-compose.yml"),
-		filepath.Join(ep, "projects/web/ghost/code/docker-compose.yml"), filepath.Join(ep, "projects/web/site/code"), s.InventoryDir()}
-	if !slices.Equal(p.Paths, want) {
-		t.Fatalf("paths %v, want %v", p.Paths, want)
+		filepath.Join(ep, "projects/web/ghost/code/docker-compose.yml"), filepath.Join(ep, "projects/web/site/code")}
+	var auto []string
+	for _, it := range p.Items {
+		if it.Auto && it.Selected {
+			auto = append(auto, it.Path)
+		}
+	}
+	if !slices.Equal(auto, want) {
+		t.Fatalf("listed items %v, want %v", auto, want)
+	}
+	// They are listed again before every backup, so they are not in Paths.
+	listDir := filepath.Join(root, "dumps", "_easypanel")
+	if !slices.Equal(p.Paths, []string{listDir, s.InventoryDir()}) {
+		t.Fatalf("paths %v", p.Paths)
+	}
+	if p.PathsHook != "relyper-dbdump easypanel-paths --root '"+ep+"' --out '"+filepath.Join(listDir, "easypanel-paths.txt")+"'" {
+		t.Fatalf("hook %q", p.PathsHook)
+	}
+	if got := easypanel.DefaultPaths(ep, easypanel.Images(s.inv)); !slices.Equal(got, want) {
+		t.Fatalf("hook lists %v, want %v", got, want)
 	}
 	src := map[string]string{}
 	for _, x := range p.Sources {

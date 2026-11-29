@@ -11,8 +11,12 @@ func TestCheck(t *testing.T) {
 		"relyper-dbdump dump --dir '/data/relyper/dumps' 'dbset:kunden' 'easypanel:hosting_db|db|shop' 'compose:cache|redis|*'",
 		"relyper-dbdump dump --dir '/data/relyper/dumps' 'dbset:budget' 'easypanel:hosting_budget|budget|/var/lib/docker/volumes/hosting_budget_data/_data/server-files/account.sqlite'",
 		"relyper-dbdump dump --dir '/data/relyper/dumps' 'dbset:all' 'easypanel:hosting_db|db|*' 'easypanel:hosting_db|db|!legacy' 'easypanel:hosting_budget|budget|*' 'easypanel:hosting_budget|budget|!/v/_data/old.sqlite'",
+		"relyper-dbdump easypanel-paths --root '/etc/easypanel' --out '/data/relyper/dumps/_easypanel/easypanel-paths.txt'",
 	}
 	bad := []string{
+		"relyper-dbdump easypanel-paths --root '/etc/easypanel' --out '/x'; id",
+		"relyper-dbdump easypanel-paths --root '/etc/$(id)' --out '/x'",
+		"relyper-dbdump easypanel-paths --out '/x'",
 		"id",
 		"relyper-dbdump dump --dir '/data' 'compose:shop'; id",
 		"relyper-dbdump dump --dir '/data' 'compose:shop'\nid",

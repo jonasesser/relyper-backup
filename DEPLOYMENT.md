@@ -115,7 +115,7 @@ configurations and documentation keep working.
 
 | `RELYPER_OIDC_*` | unset | Sign-in with Relyper Identity; see `IDENTITY.md`. |
 | `RELYPER_GUARD_URL` | `DOCKER_HOST`, else `unix:///var/run/docker.sock` | Address of the Relyper Docker guard, e.g. `tcp://docker-guard:2375`; used for discovery, dumps and restore tests. |
-| `RELYPER_HOOK_COMMANDS` | `all` | `dbdump`: command hooks may only run the `relyper-dbdump` command of app plans (and the `relyper-appexport` command of Relyper Budget customer plans); any other shell hook fails without running. `all` (upstream behaviour): any command. The compose files set `dbdump`. |
+| `RELYPER_HOOK_COMMANDS` | `all` | `dbdump`: command hooks may only run the `relyper-dbdump` commands of app plans (dumps, and the file list of the plan of Easypanel) (and the `relyper-appexport` command of Relyper Budget customer plans); any other shell hook fails without running. `all` (upstream behaviour): any command. The compose files set `dbdump`. |
 | `RELYPER_GUARD_TOKEN` | unset | Token for the Relyper Docker guard: the same variable with the same value on both services. Secret; never shown or logged. |
 | `RELYPER_HOST_PATH_MAP` | unset | Host paths mounted elsewhere in the container, e.g. `/srv=/sources/srv,/opt/data=/sources/opt`. |
 | `RELYPER_DUMP_DIR` | `<data>/relyper/dumps` | Where database dumps are written before the backup. |
@@ -325,6 +325,17 @@ and action logs and the other folders of a service (`data/`, mounts) are not
 in it either, nor `volumes/`, app volumes and databases; `.git`, `node_modules`, `dist`, `build`, `.next`, caches and virtual
 environments are excluded everywhere in this plan. The preview shows the measured size of every path. Add the app
 plans later.
+
+The plan finds its files itself: right before every backup its hook
+(`relyper-dbdump easypanel-paths`) lists the settings and the files of every
+service folder as described above into
+`<dump dir>/_easypanel/easypanel-paths.txt`, and restic reads that list
+(`--files-from-verbatim`). Services added in Easypanel later are in the next
+backup without changing the plan. Entries you left out in the preview are
+excluded and stay out. Without the Docker API the hook cannot tell uploaded
+code from Git; it then keeps the code folders of the last list. A plan of
+Easypanel created with an older version (fixed path list) is changed this way
+automatically on start; settings entries left out before stay out.
 
 To start with the databases, choose "Databases only (dumps of every
 database)" in "Set up backups". It lists every database server with its

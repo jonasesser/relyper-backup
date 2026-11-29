@@ -8,6 +8,9 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
 
 ### Added
 
+- The plan of Easypanel finds its files before every backup: services added
+  in Easypanel later are backed up without changing the plan; entries left
+  out stay out. Existing plans of Easypanel are changed automatically. (#79)
 - Restore of an app: the databases in its dumps are listed with their users
   and can be chosen; the runbook then loads only those, single databases
   with their users. Also in the MCP tool `get_app_recovery_guide`. (#76)

@@ -102,7 +102,7 @@ https://github.com/garethgeorge/backrest/security.
   they are only in the encrypted backup and never returned by the API.
 - **Hook commands** are an upstream feature that runs any shell command
   inside the container. With `RELYPER_HOOK_COMMANDS=dbdump` (set in the
-  compose files) only the `relyper-dbdump` command of app plans runs; every
+  compose files) only the `relyper-dbdump` commands of app plans run (dumps and the file list of the plan of Easypanel); every
   other command hook fails before it starts. Webhook-style hooks (Discord,
   Slack, Gotify, Healthchecks, shoutrrr) are not affected. Even with `all`,
   commands run in the hardened container, not on the host.

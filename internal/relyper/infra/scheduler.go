@@ -14,6 +14,7 @@ import (
 // "protected". A failure never touches backups.
 func (s *Service) Run(ctx context.Context) {
 	go s.watchOperations(ctx)
+	go s.migratePlans(ctx)
 	// Give the server time to start before the first round.
 	select {
 	case <-ctx.Done():
@@ -43,6 +44,7 @@ func (s *Service) tick(ctx context.Context) {
 		return
 	}
 	now := time.Now()
+	s.migratePlans(ctx)
 	if err := s.WriteInventory(ctx); err != nil {
 		zap.S().Warnw("writing the recovery inventory", "error", err)
 	}

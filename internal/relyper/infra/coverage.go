@@ -15,6 +15,8 @@ import (
 	"github.com/garethgeorge/backrest/internal/oplog"
 	"github.com/garethgeorge/backrest/internal/relyper/dbdump"
 	"github.com/garethgeorge/backrest/internal/relyper/discovery"
+	"github.com/garethgeorge/backrest/internal/relyper/easypanel"
+	"google.golang.org/protobuf/proto"
 )
 
 // Coverage states of an item, from best to worst.
@@ -145,6 +147,32 @@ func excluded(p string, excludes []string) bool {
 	return false
 }
 
+// easypanelPathsRe finds the paths hook of the plan of Easypanel itself.
+var easypanelPathsRe = regexp.MustCompile(`easypanel-paths --root '([^']+)' --out '[^']+'`)
+
+// withListedPaths returns cfg with the files the Easypanel paths hook lists
+// before the next backup added to the paths of that plan, so coverage counts
+// services added after the plan was created. cfg itself is not changed.
+func withListedPaths(cfg *v1.Config, inv *discovery.Inventory) *v1.Config {
+	var out *v1.Config
+	for i, p := range cfg.GetPlans() {
+		for _, h := range p.GetHooks() {
+			m := easypanelPathsRe.FindStringSubmatch(h.GetActionCommand().GetCommand())
+			if m == nil {
+				continue
+			}
+			if out == nil {
+				out = proto.Clone(cfg).(*v1.Config)
+			}
+			out.Plans[i].Paths = append(out.Plans[i].Paths, easypanel.DefaultPaths(m[1], easypanel.Images(inv))...)
+		}
+	}
+	if out == nil {
+		return cfg
+	}
+	return out
+}
+
 // planCovers reports whether the plan's configured paths include p.
 func planCovers(plan *v1.Plan, p string) bool {
 	if excluded(p, plan.Excludes) {
@@ -255,6 +283,7 @@ func (s *Service) Coverage(ctx context.Context) (*CoverageReport, error) {
 		return nil, err
 	}
 	inv := s.Inventory(ctx, false)
+	cfg = withListedPaths(cfg, inv) // relyper: the Easypanel plan finds new services itself
 	now := time.Now()
 	rep := &CoverageReport{GeneratedAt: fmtTime(now), Docker: inv.Docker, MaxAgeHours: int(s.s.CoverageMaxAge.Hours()), Totals: map[string]int{}}
 	runs := map[string]planRun{}
