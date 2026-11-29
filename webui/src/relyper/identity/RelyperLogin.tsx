@@ -114,6 +114,15 @@ export const RelyperLogin = ({
       setStatus(st);
       onEnabled?.(!!st.enabled);
     });
+    // Safari (iOS above all) keeps the page in its back/forward cache. When
+    // the user returns from the identity provider without signing in, the
+    // page comes back with the button still loading, and a loading button
+    // cannot be tapped. Reset it whenever the page is shown from that cache.
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) setBusy(false);
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
   }, []);
 
   if (!status?.enabled && !error && !busy) return null;

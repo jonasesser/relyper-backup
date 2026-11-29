@@ -40,6 +40,21 @@ describe("RelyperLogin", () => {
     ).toBeInTheDocument();
   });
 
+  it("can be tapped again after Safari restores the page from its cache", async () => {
+    fetchMock.mockResolvedValue(json({ enabled: true, name: "Relyper" }));
+    const assign = vi.fn();
+    vi.stubGlobal("location", { ...window.location, assign });
+    renderWithProviders(<RelyperLogin />);
+    const button = await screen.findByTestId("relyper-login-button");
+    button.click();
+    expect(assign).toHaveBeenCalled();
+    await waitFor(() => expect(button).toBeDisabled());
+    const ev = new Event("pageshow") as PageTransitionEvent;
+    Object.defineProperty(ev, "persisted", { value: true });
+    window.dispatchEvent(ev);
+    await waitFor(() => expect(button).not.toBeDisabled());
+  });
+
   it("fetches the token once after the provider redirected back", async () => {
     window.history.replaceState(null, "", "/?relyper_login=1");
     const setToken = vi.spyOn(client, "setAuthToken");
