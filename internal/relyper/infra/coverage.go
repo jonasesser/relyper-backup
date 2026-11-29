@@ -3,6 +3,7 @@ package infra
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -60,6 +61,8 @@ type CoverageItem struct {
 	Class        string `json:"class,omitempty"` // data class, see discovery
 	// SQLite lists SQLite database files inside the data (relative paths).
 	SQLite []string `json:"sqlite,omitempty"`
+	// Bytes is the size of a database (SQLite: file and WAL); 0 unknown.
+	Bytes int64 `json:"bytes,omitempty"`
 }
 
 // AppCoverage is the coverage of one app.
@@ -385,6 +388,39 @@ func (s *Service) Coverage(ctx context.Context) (*CoverageReport, error) {
 				}
 				ac.Items = append(ac.Items, item)
 			}
+			// relyper: SQLite databases in the service's volumes, listed
+			// like other databases. A plain file copy can catch them in the
+			// middle of a write; the app plan or a database plan copies
+			// them consistently before each backup.
+			sqlite := dbdump.ServiceSQLite(svc)
+			if len(sqlite) > 0 {
+				ac.Databases = appendUnique(ac.Databases, discovery.EngineSQLite)
+			}
+			for _, db := range sqlite {
+				item := CoverageItem{Service: svc.Name, Kind: "database", Name: "sqlite " + db.Rel, Path: db.Path, Bytes: max(dbdump.SQLiteSize(db.Path), 0)}
+				dumpPlans, dumpApp := dumpPlansFor(svc)
+				if len(dumpPlans) > 0 {
+					dir := dbdump.Dir(s.s.DumpDir, dumpApp)
+					if _, d := HookApp(dumpPlans[0]); d != "" {
+						dir = dbdump.Dir(d, dumpApp)
+					}
+					item = mergeItem(item, s.evaluate(cfg, runs, dumpPlans, dir, now))
+				} else {
+					item.State = StateUnprotected
+				}
+				srvApp, srvName := serverOf(inv, app, svc)
+				for _, p := range sets {
+					dbs := p.selects(srvApp, srvName)
+					if !slices.Contains(dbs, dbdump.AllDatabases) && !slices.Contains(dbs, db.Path) {
+						continue
+					}
+					it := mergeItem(item, s.evaluate(cfg, runs, []*v1.Plan{p.plan}, dbdump.Dir(p.dir, p.key), now))
+					if item.Plan == "" || stateRank[it.State] < stateRank[item.State] {
+						item = it
+					}
+				}
+				ac.Items = append(ac.Items, item)
+			}
 		}
 		// The compose directory (compose files, .env, …) replaces the single
 		// compose files inside it.
@@ -595,13 +631,11 @@ func createPlanAction(ac *AppCoverage) string {
 			own = append(own, it.Name+" ("+it.Service+")")
 		}
 	}
+	if len(own) > 3 {
+		return fmt.Sprintf("Create a backup plan for this app; it also backs up its %d databases.", len(own))
+	}
 	if len(own) > 0 {
 		return "Create a backup plan for this app; it also dumps its databases: " + strings.Join(own, ", ") + "."
-	}
-	for _, it := range ac.Items {
-		if len(it.SQLite) > 0 {
-			return "Create a backup plan for this app; its SQLite databases are backed up with the " + it.Name + " volume."
-		}
 	}
 	var other []string
 	for _, l := range ac.DatabaseLinks {

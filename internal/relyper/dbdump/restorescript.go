@@ -5,6 +5,8 @@ package dbdump
 
 import (
 	"fmt"
+
+	"github.com/garethgeorge/backrest/internal/relyper/discovery"
 	"sort"
 	"strings"
 )
@@ -45,6 +47,10 @@ func RestoreScript(m *Manifest) string {
 	w("confirm() { [ \"$yes\" = 1 ] && return 0; printf '%%s [y/N] ' \"$1\"; read -r r; [ \"$r\" = y ] || [ \"$r\" = Y ]; }\n")
 	w("command -v docker >/dev/null || { echo 'docker is required' >&2; exit 1; }\n\n")
 	for _, d := range m.Dumps {
+		if d.Engine == discovery.EngineSQLite {
+			sqliteStep(w, d)
+			continue
+		}
 		e, ok := engines[d.Engine]
 		if !ok {
 			continue
@@ -156,9 +162,34 @@ func RestoreNotes(m *Manifest) string {
 	if single {
 		w("\n")
 	}
+	for _, d := range m.Dumps {
+		if d.Engine == discovery.EngineSQLite {
+			w("SQLite databases are consistent copies (VACUUM INTO, integrity checked). Stop the app, then `sh %s --database=<service>/<path>` copies one back to its file on the Docker host; `<service>/<path>=<file>` writes it elsewhere. By hand: stop the app, delete `<file>-wal` and `<file>-shm`, copy the file over the database.\n\n", RestoreScriptName)
+			break
+		}
+	}
 	w("Manual commands per engine: PostgreSQL `psql -U <user> -d postgres < file.sql`; MySQL/MariaDB `mysql -u root -p < file.sql`; ")
 	w("MongoDB `mongorestore --archive=file.archive.gz --gzip --drop`; Redis: stop it, copy the file to `/data/dump.rdb`, start it.\n")
 	return b.String()
+}
+
+// sqliteStep copies an SQLite database back to its file on the Docker host
+// (or to the path given as service/path=new-path). The app must be stopped:
+// the file is replaced in place (owner and mode stay) and its old WAL and
+// shared-memory files are removed.
+func sqliteStep(w func(string, ...any), d Dump) {
+	key := d.Service + "/" + d.Database
+	w("# %s: SQLite %s, file %s, sha256 %s, host path %s\n", d.Service, d.Database, d.File, d.SHA256, d.Path)
+	w("if want %s && { [ -z \"$only\" ] || [ \"$only\" = %s ]; }; then\n", shQuote(d.Service), shQuote(key))
+	w("if [ -n \"$(command -v sha256sum)\" ]; then echo %s | sha256sum -c - >/dev/null || { echo %s >&2; exit 1; }; fi\n",
+		shQuote(d.SHA256+"  "+d.File), shQuote(d.File+": checksum mismatch, the copy is damaged"))
+	w("t=$(target %s %s)\n", shQuote(key), shQuote(d.Path))
+	w("if confirm \"Replace SQLite database $t with %s? Stop the app first.\"; then\n", d.File)
+	w("  mkdir -p \"$(dirname \"$t\")\"\n")
+	w("  rm -f \"$t-wal\" \"$t-shm\" \"$t-journal\"\n")
+	w("  cat %s > \"$t\"\n", shQuote(d.File))
+	w("  echo \"%s: copied to $t\"\nfi\n", key)
+	w("[ -n \"$only\" ] && done_only=1\nfi\n\n")
 }
 
 // rolesStep creates the database's users that are missing on the target

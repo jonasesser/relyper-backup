@@ -41,6 +41,8 @@ import { RecoveryPanel } from "./RecoveryPanel";
 import { AddRepoLink } from "./AddRepoLink";
 import { Markdown } from "./Markdown";
 import { StorageUsage } from "./StorageUsage";
+import { GuardOutdatedBadge } from "./GuardOutdated";
+import { formatBytes } from "./format";
 
 export const stateColor: Record<string, string> = {
   protected: "green",
@@ -582,9 +584,15 @@ export const DatabaseSummary = ({
   app: AppCoverage;
   appsById: Record<string, AppCoverage>;
 }) => {
-  const own = (app.items || []).filter((i) => i.kind === "database");
-  const links = app.database_links || [];
-  const sqlite = (app.items || []).filter((i) => (i.sqlite || []).length > 0);
+  // SQLite databases are rows of the item list like other databases.
+  const own = (app.items || []).filter(
+    (i) => i.kind === "database" && !i.name.startsWith("sqlite "),
+  );
+  const links = (app.database_links || []).filter((l) => l.engine !== "sqlite");
+  const sqlite = (app.items || []).filter(
+    (i) => i.kind === "database" && i.name.startsWith("sqlite "),
+  );
+  if (own.length === 0 && links.length === 0 && sqlite.length > 0) return null;
   return (
     <Box fontSize="sm" data-testid="db-summary">
       <Text fontWeight="medium">Databases</Text>
@@ -605,14 +613,6 @@ export const DatabaseSummary = ({
                 : ": dumped once the app has a backup plan"}
           </li>
         ))}
-        {sqlite.map((it) => (
-          <li key={"s" + it.path}>
-            SQLite in volume <b>{itemName(it) || it.path}</b>:{" "}
-            {it.sqlite!.join(", ")}. Backed up as files with the volume; a
-            backup taken during a write may need SQLite's own recovery when
-            restored.
-          </li>
-        ))}
         {links.map((l, i) => {
           const target = l.app ? appsById[l.app] : undefined;
           const what = `${l.from} uses ${l.engine}${
@@ -620,13 +620,6 @@ export const DatabaseSummary = ({
               ? ` database "${l.database}"`
               : ""
           }`;
-          if (l.engine === "sqlite")
-            return (
-              <li key={"l" + i}>
-                {l.from} uses an SQLite file <Code>{l.database}</Code>: it is
-                backed up with the volume that holds it.
-              </li>
-            );
           return (
             <li key={"l" + i}>
               {what} on <b>{l.service || l.host}</b>
@@ -765,6 +758,12 @@ const AppCard = ({
                   <Text as="span" color="fg.muted" fontWeight="normal">
                     {itemName(it)}
                   </Text>
+                  {!!it.bytes && (
+                    <Text as="span" color="fg.muted" fontWeight="normal">
+                      {" · "}
+                      {formatBytes(it.bytes)}
+                    </Text>
+                  )}
                 </Text>
                 {it.path && (
                   <Text fontSize="xs" color="fg.muted" wordBreak="break-all">
@@ -872,7 +871,11 @@ const AppCard = ({
               onClick={() => setShowCreate(!showCreate)}
               data-testid="create-plan-toggle"
             >
-              {showCreate ? "Cancel" : "Create backup plan"}
+              {showCreate
+                ? "Cancel"
+                : hasDB
+                  ? "Back up app and databases"
+                  : "Create backup plan"}
             </Button>
           )}
           {hasDB && (
@@ -1328,6 +1331,7 @@ export const InfraPage = () => {
           <Badge>Docker {docker.version}</Badge>
           {docker.swarm && <Badge>Swarm</Badge>}
           {docker.easypanel && <Badge>Easypanel</Badge>}
+          {docker.guard_outdated && <GuardOutdatedBadge />}
           {docker.access === "guard" ? (
             <Badge
               colorPalette="green"
@@ -1508,6 +1512,7 @@ export const InfraPage = () => {
           <SetupWizard
             apps={apps}
             easypanel={!!docker?.easypanel}
+            guardOutdated={!!docker?.guard_outdated}
             onDone={() => reload(true)}
           />
         </TabsContent>

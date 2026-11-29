@@ -163,6 +163,11 @@ func (s *Service) ProposeAppPlan(ctx context.Context, appID string) (*AppPlan, e
 				p.Warnings = append(p.Warnings, svc.Name+" is not running; the dump before each backup will fail until it runs")
 			}
 		}
+		// relyper: SQLite databases in the volumes are copied consistently
+		// into the dump directory before each backup.
+		for _, db := range dbdump.ServiceSQLite(svc) {
+			p.Databases = append(p.Databases, svc.Name+" (sqlite "+db.Rel+")")
+		}
 		if svc.UnsupportedDatabase != "" {
 			p.Warnings = append(p.Warnings, fmt.Sprintf("%s (%s) has no dump support; its files are backed up as files, which is not consistent while it runs", svc.Name, svc.UnsupportedDatabase))
 		}

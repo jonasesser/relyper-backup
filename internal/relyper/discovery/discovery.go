@@ -38,6 +38,9 @@ const (
 	EngineMariaDB  = "mariadb"
 	EngineMongo    = "mongodb"
 	EngineRedis    = "redis"
+	// EngineSQLite is an SQLite file in a service's data (relyper: copied
+	// by Relyper Backup itself with the sqlite3 tool, no container needed).
+	EngineSQLite = "sqlite"
 )
 
 // Inventory is the result of a discovery run.
@@ -65,6 +68,11 @@ type Host struct {
 	// which give root on the host to whoever controls Relyper Backup).
 	Access        string   `json:"access,omitempty"`
 	GuardFeatures []string `json:"guard_features,omitempty"`
+	// GuardPolicy is the guard's policy fingerprint; GuardOutdated is set
+	// (by the infra service) when it differs from this server's, i.e. the
+	// guard runs an older (or newer) build and refuses some scripts.
+	GuardPolicy   string `json:"-"`
+	GuardOutdated bool   `json:"guard_outdated,omitempty"`
 	// Hint explains a failed connection in plain words.
 	Hint string `json:"hint,omitempty"`
 }
@@ -257,7 +265,7 @@ func Discover(ctx context.Context, c *docker.Client, opt Options) *Inventory {
 	inv.Docker.Available, inv.Docker.Version = true, v.Version
 	inv.Docker.Access = "unrestricted"
 	if g, err := c.Guard(ctx); err == nil {
-		inv.Docker.Access, inv.Docker.GuardFeatures = "guard", g.Features
+		inv.Docker.Access, inv.Docker.GuardFeatures, inv.Docker.GuardPolicy = "guard", g.Features, g.Policy
 	}
 	info, err := c.Info(ctx)
 	if err == nil {

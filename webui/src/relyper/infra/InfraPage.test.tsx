@@ -442,6 +442,14 @@ describe("InfraPage", () => {
           sqlite: ["server-files/account.sqlite"],
         },
         {
+          service: "budget",
+          kind: "database" as const,
+          name: "sqlite server-files/account.sqlite",
+          path: "/v/budget/server-files/account.sqlite",
+          state: "unprotected",
+          bytes: 2048,
+        },
+        {
           service: "",
           kind: "app_definition" as const,
           name: "app definition",
@@ -485,9 +493,14 @@ describe("InfraPage", () => {
       'budget uses postgres database "budget" on db',
     );
     expect(dbs).toHaveTextContent("which runs in app db");
-    expect(dbs).toHaveTextContent(
-      "SQLite in volume budget_data: server-files/account.sqlite",
+    // SQLite databases are rows of the list, with their size, not prose.
+    expect(dbs).not.toHaveTextContent("SQLite");
+    expect(card).toHaveTextContent(
+      "budget · database sqlite server-files/account.sqlite · 2.0 KB",
     );
+    expect(
+      card.querySelector("[data-testid=create-plan-toggle]"),
+    ).toHaveTextContent("Back up app and databases");
     expect(card).toHaveTextContent("configuration app definition");
     const old = card.querySelector("[data-testid=old-tasks]")!;
     expect(old).toHaveTextContent(

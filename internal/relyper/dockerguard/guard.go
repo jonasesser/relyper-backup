@@ -215,7 +215,7 @@ func (g *Guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if _, ok := try(http.MethodGet, "relyper", "guard"); ok {
-		writeJSON(w, http.StatusOK, docker.GuardInfo{Guard: "relyper-docker-guard", Features: g.Features(), RequireLabel: g.cfg.RequireLabel})
+		writeJSON(w, http.StatusOK, docker.GuardInfo{Guard: "relyper-docker-guard", Features: g.Features(), RequireLabel: g.cfg.RequireLabel, Policy: dbdump.PolicyFingerprint()})
 		return
 	}
 	// Read-only discovery.

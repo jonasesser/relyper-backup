@@ -26,6 +26,8 @@ export type DataItem = {
   class?: string;
   // SQLite database files inside the data (relative paths).
   sqlite?: string[];
+  // Size of a database (SQLite: file and write-ahead log).
+  bytes?: number;
 };
 
 export type AppCoverage = {
@@ -80,6 +82,9 @@ export type DockerHost = {
   // "guard": Relyper Docker guard; "unrestricted": raw socket or a generic proxy.
   access?: "guard" | "unrestricted";
   guard_features?: string[];
+  // The Docker guard was built from another version and refuses some
+  // scripts (redeploy the docker-guard service).
+  guard_outdated?: boolean;
   // Plain-language reason when Docker is not reachable.
   hint?: string;
 };
@@ -324,6 +329,8 @@ export type DatabaseEntry = {
   bytes: number;
   // false: the name cannot be dumped on its own.
   single: boolean;
+  // Name to show when the name is a path (SQLite).
+  label?: string;
   // Database users with access to it (owner and grants).
   users?: string[];
   used_by?: string[];

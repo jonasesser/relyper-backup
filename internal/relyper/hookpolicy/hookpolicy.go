@@ -28,8 +28,9 @@ const (
 var dbdumpCommand = regexp.MustCompile(`^(/[A-Za-z0-9_./-]+/)?relyper-dbdump dump --dir '/[A-Za-z0-9_./-]+' '[a-z_]+:[A-Za-z0-9][A-Za-z0-9_.-]{0,127}'$`)
 
 // dbsetCommand is the hook of a database plan: relyper-dbdump dump --dir
-// '<dir>' 'dbset:<name>' 'app|service|database'...
-var dbsetCommand = regexp.MustCompile(`^(/[A-Za-z0-9_./-]+/)?relyper-dbdump dump --dir '/[A-Za-z0-9_./-]+' 'dbset:[A-Za-z0-9][A-Za-z0-9_.-]{0,127}'( '[a-z_]+:[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\|[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\|(\*|[A-Za-z0-9_][A-Za-z0-9_.@-]{0,127})')+$`)
+// '<dir>' 'dbset:<name>' 'app|service|database'... (database: a name, "*"
+// or the absolute path of an SQLite database file)
+var dbsetCommand = regexp.MustCompile(`^(/[A-Za-z0-9_./-]+/)?relyper-dbdump dump --dir '/[A-Za-z0-9_./-]+' 'dbset:[A-Za-z0-9][A-Za-z0-9_.-]{0,127}'( '[a-z_]+:[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\|[A-Za-z0-9][A-Za-z0-9_.-]{0,127}\|(\*|[A-Za-z0-9_][A-Za-z0-9_.@-]{0,127}|/[A-Za-z0-9_.@+/-]{1,1000})')+$`)
 
 // appexportCommand is what internal/relyper/portal writes into a customer's
 // Relyper Budget plan: relyper-appexport budget --dir '<dir>' '<user id>'.

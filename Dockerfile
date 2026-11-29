@@ -63,11 +63,12 @@ LABEL org.opencontainers.image.title="Relyper Backup" \
 
 # tini: init process (signal forwarding, zombie reaping)
 # openssh-client: SFTP repositories; rclone: rclone-based repositories
+# sqlite: consistent copies of SQLite databases in app volumes (relyper-dbdump)
 # No docker CLI: Relyper Backup reaches Docker only through the Relyper
 # Docker guard (Dockerfile.docker-guard), which refuses generic commands.
 # apk upgrade pulls security fixes released after the base image was built.
 RUN apk upgrade --no-cache && \
-    apk add --no-cache tini ca-certificates tzdata bash curl openssh-client rclone && \
+    apk add --no-cache tini ca-certificates tzdata bash curl openssh-client rclone sqlite && \
     mkdir -p /config /data /cache /tmp /restore && chmod 1777 /tmp
 
 COPY --from=server /out/restic /usr/local/bin/restic

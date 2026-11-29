@@ -17,6 +17,7 @@ import (
 	"time"
 
 	v1 "github.com/garethgeorge/backrest/gen/go/v1"
+	"github.com/garethgeorge/backrest/internal/relyper/dbdump"
 	"github.com/garethgeorge/backrest/internal/relyper/discovery"
 )
 
@@ -191,6 +192,10 @@ func (s *Service) selectApps(inv *discovery.Inventory, req SetupRequest) ([]disc
 func hasRunningDatabase(a discovery.App) bool {
 	for _, svc := range a.Services {
 		if svc.Database != nil && svc.State != "stopped" && svc.State != "remote" {
+			return true
+		}
+		// relyper: SQLite databases in the service's volumes.
+		if svc.State != "remote" && len(dbdump.ServiceSQLite(svc)) > 0 {
 			return true
 		}
 	}

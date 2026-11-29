@@ -273,6 +273,42 @@ func (s *Service) databaseServers(ctx context.Context, inv *discovery.Inventory,
 			ds.UsedBy = users
 			out = append(out, ds)
 		}
+		// relyper: SQLite databases in the volumes of the app's services.
+		for _, svc := range a.Services {
+			if svc.Database != nil || svc.State == "remote" {
+				continue
+			}
+			found := dbdump.ServiceSQLite(svc)
+			if len(found) == 0 {
+				continue
+			}
+			ds := DatabaseServer{App: a.ID, AppName: a.Name, Service: svc.Name, Engine: discovery.EngineSQLite, State: svc.State, PerDatabase: true}
+			for _, p := range sets {
+				if slices.Contains(p.selects(a.ID, svc.Name), dbdump.AllDatabases) {
+					ds.Plans = append(ds.Plans, p.plan.Id)
+				}
+			}
+			for _, p := range cfg.GetPlans() {
+				if id, _ := HookApp(p); id == a.ID {
+					ds.Plans = append(ds.Plans, p.Id)
+				}
+			}
+			for _, f := range found {
+				objects, err := dbdump.SQLiteTables(ctx, f.Path)
+				if err != nil {
+					objects = -1
+				}
+				e := DatabaseEntry{DatabaseInfo: dbdump.DatabaseInfo{Name: f.Path, Label: f.Rel, Objects: objects, Bytes: dbdump.SQLiteSize(f.Path), Single: dbdump.ValidSQLitePath(f.Path)}}
+				ds.Bytes += max(e.Bytes, 0)
+				for _, p := range sets {
+					if slices.Contains(p.selects(a.ID, svc.Name), f.Path) {
+						e.Plans = append(e.Plans, p.plan.Id)
+					}
+				}
+				ds.Databases = append(ds.Databases, e)
+			}
+			out = append(out, ds)
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].AppName != out[j].AppName {
@@ -352,8 +388,14 @@ func checkChoice(inv *discovery.Inventory, x dbdump.Selection) error {
 		return fmt.Errorf("app %q not found", x.App)
 	}
 	i := slices.IndexFunc(a.Services, func(s discovery.Service) bool { return s.Name == x.Service })
-	if i < 0 || a.Services[i].Database == nil {
+	if i < 0 || a.Services[i].Database == nil && len(dbdump.ServiceSQLite(a.Services[i])) == 0 {
 		return fmt.Errorf("%s has no database service %s", a.Name, x.Service)
+	}
+	if a.Services[i].Database == nil {
+		if x.Database != dbdump.AllDatabases && !slices.ContainsFunc(dbdump.ServiceSQLite(a.Services[i]), func(f dbdump.SQLiteDB) bool { return f.Path == x.Database }) {
+			return fmt.Errorf("%s.%s: no SQLite database %s", a.Name, x.Service, x.Database)
+		}
+		return nil
 	}
 	if x.Database != dbdump.AllDatabases && a.Services[i].Database.Engine == discovery.EngineRedis {
 		return fmt.Errorf("%s.%s: Redis is dumped as a whole server", a.Name, x.Service)

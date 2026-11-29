@@ -9,6 +9,9 @@
 package dbdump
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"sort"
@@ -243,6 +246,24 @@ func ValidDatabaseName(name string) bool { return databaseNameRe.MatchString(nam
 
 // VerifyPasswordLen is the length of the random verification passwords.
 const VerifyPasswordLen = 32
+
+// PolicyFingerprint identifies the exec policies of all engines. The Docker
+// guard reports it, so Relyper Backup can tell when the guard was built from
+// another version and will refuse scripts it does not know.
+func PolicyFingerprint() string {
+	names := make([]string, 0, len(engines))
+	for n := range engines {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	h := sha256.New()
+	for _, n := range names {
+		p, _ := Policy(n)
+		b, _ := json.Marshal(p)
+		fmt.Fprintf(h, "%s\x00%s\x00", n, b)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:16]
+}
 
 // Policy returns the exec policy of an engine.
 func Policy(engineName string) (ExecPolicy, bool) {

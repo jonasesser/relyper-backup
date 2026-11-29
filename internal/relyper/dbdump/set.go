@@ -45,7 +45,7 @@ func (s Selection) Validate() error {
 	if !serviceNameRe.MatchString(s.Service) {
 		return fmt.Errorf("invalid service name %q", s.Service)
 	}
-	if s.Database != AllDatabases && !ValidDatabaseName(s.Database) {
+	if s.Database != AllDatabases && !ValidDatabaseName(s.Database) && !ValidSQLitePath(s.Database) {
 		return fmt.Errorf("database name %q cannot be dumped on its own; choose the whole server", s.Database)
 	}
 	return nil
@@ -77,6 +77,9 @@ type DatabaseInfo struct {
 	Single bool `json:"single"`
 	// Users with access to it (owner and grants); empty when unknown.
 	Users []string `json:"users,omitempty"`
+	// Label is the name to show when Name is not one (SQLite: Name is the
+	// file path, Label the path inside the volume).
+	Label string `json:"label,omitempty"`
 }
 
 // ServerInfo describes the databases of one running database server.
@@ -170,7 +173,7 @@ func DumpSet(ctx context.Context, c *docker.Client, inv *discovery.Inventory, ke
 				return nil, fmt.Errorf("app %s not found on this Docker host", x.App)
 			}
 			i := slices.IndexFunc(a.Services, func(s discovery.Service) bool { return s.Name == x.Service })
-			if i < 0 || a.Services[i].Database == nil {
+			if i < 0 || a.Services[i].Database == nil && len(ServiceSQLite(a.Services[i])) == 0 {
 				return nil, fmt.Errorf("%s has no database service %s", x.App, x.Service)
 			}
 			servers[k] = &server{app: a, svc: a.Services[i]}
@@ -194,6 +197,29 @@ func DumpSet(ctx context.Context, c *docker.Client, inv *discovery.Inventory, ke
 		sv := servers[k]
 		svc := sv.svc
 		label := sv.app.Name + "." + svc.Name
+		// relyper: a service without a database server whose volumes hold
+		// SQLite databases ("*" = all of them, also ones added later). They
+		// are copied whether the app runs or not.
+		if svc.Database == nil {
+			found := ServiceSQLite(svc)
+			for _, want := range sv.dbs {
+				if want != AllDatabases && !slices.ContainsFunc(found, func(f SQLiteDB) bool { return f.Path == want }) {
+					return nil, fmt.Errorf("%s: SQLite database %s does not exist (any more)", label, want)
+				}
+			}
+			for _, f := range found {
+				if !slices.Contains(sv.dbs, AllDatabases) && !slices.Contains(sv.dbs, f.Path) {
+					m.Unselected = append(m.Unselected, Selection{App: sv.app.ID, Service: svc.Name, Database: f.Path}.String())
+					continue
+				}
+				d, err := dumpSQLite(ctx, f, label, tmp, log)
+				if err != nil {
+					return nil, fmt.Errorf("%s: %w", label, err)
+				}
+				m.Dumps = append(m.Dumps, *d)
+			}
+			continue
+		}
 		if svc.State == "stopped" {
 			fmt.Fprintf(log, "%s: stopped Swarm service, no dump; its files are backed up as files\n", label)
 			m.Stopped = append(m.Stopped, label)

@@ -446,7 +446,7 @@ func writeLostServerSteps(w func(string, ...any), rd *ReadinessReport, inv *disc
 	} else {
 		step("**Start the apps** from their compose files or definitions (in `_inventory/apps/`), databases first.")
 	}
-	step("**Load the database dumps** with `sh restore-databases.sh` from each restored app snapshot (it checks checksums and asks before replacing a database). SQLite databases come back with their volume.")
+	step("**Load the database dumps** with `sh restore-databases.sh` from each restored app snapshot (it checks checksums and asks before replacing a database). SQLite databases come back with their volume; the script can also copy their consistent copy back (app stopped).")
 	step("**DNS**: point the domains at the new server.")
 	step("**Relyper Backup** last: deploy it, restore `/config` (its own plan or your offline copy) and check the Infrastructure page.")
 	w("\nThis order has not yet been rehearsed on a real server for every setup; rehearse it on a spare server.\n\n")

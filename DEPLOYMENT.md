@@ -343,9 +343,19 @@ inside the dump); the restore script creates missing users, which then log
 in with their old passwords. A chosen database that no longer exists fails
 the backup. Databases found on a server that no plan chooses are shown as
 unprotected in the coverage after the first dump. Redis is always dumped as
-a whole server. SQLite databases are files in the app's data and are
-backed up with the app plan. Older `<plan>-db` and `app-group-<name>-db`
+a whole server. SQLite databases in an app's volumes (found by their file
+header) are listed like a server with one entry per file: the app plan or a
+database plan copies them with `sqlite3 … "VACUUM INTO …"` (one read
+transaction, consistent while the app writes, also in WAL mode, on the
+read-only volume mount) and checks each copy with `PRAGMA integrity_check`;
+the restore script copies a file back (stop the app first). The image
+contains the `sqlite3` tool for this. Older `<plan>-db` and `app-group-<name>-db`
 plans keep working.
+
+When the Docker guard was built from another version than Relyper Backup,
+it refuses scripts it does not know (for example database sizes); the
+Infrastructure page then shows "Docker guard outdated: redeploy
+docker-guard". Redeploy both services from the same version.
 
 Limitations: the database users are those that own the database or its
 tables or have rights on it (PostgreSQL), have rights on it in `mysql.db`

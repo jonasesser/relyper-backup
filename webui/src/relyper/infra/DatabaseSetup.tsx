@@ -16,6 +16,7 @@ import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { DatabaseChoice, DatabaseServer } from "./infraApi";
 import { formatBytes } from "./format";
+import { GuardOutdatedBadge } from "./GuardOutdated";
 
 export type DbSelection = Record<string, { on: boolean; plan: string }>;
 
@@ -96,7 +97,7 @@ export const toChoices = (
 
 const objectsLabel = (engine: string, n: number) => {
   const unit =
-    engine === "mongo" ? "collection" : engine === "redis" ? "key" : "table";
+    engine === "mongodb" ? "collection" : engine === "redis" ? "key" : "table";
   return `${n} ${unit}${n === 1 ? "" : "s"}`;
 };
 
@@ -108,7 +109,9 @@ export const DatabaseSetup = ({
   setSel,
   plans,
   setPlans,
+  guardOutdated,
 }: {
+  guardOutdated?: boolean;
   servers: DatabaseServer[];
   sel: DbSelection;
   setSel: (s: DbSelection) => void;
@@ -146,6 +149,11 @@ export const DatabaseSetup = ({
   }
   return (
     <Stack gap={2} data-testid="setup-databases">
+      {guardOutdated && (
+        <Flex>
+          <GuardOutdatedBadge />
+        </Flex>
+      )}
       <Flex gap={2} wrap="wrap" align="center">
         <Button size="xs" variant="outline" onClick={() => setAll(true)}>
           Select all
@@ -224,11 +232,13 @@ export const DatabaseSetup = ({
                       onCheckedChange={(e) => set(key, { on: !!e.checked })}
                       data-testid={`setup-db-${s.app_name}-${s.service}-${whole ? "all" : db}`}
                     >
-                      {whole ? "all data" : <b>{db}</b>}
+                      {whole ? "all data" : <b>{d?.label || db}</b>}
                     </Checkbox>
                     {d && (
                       <Text color="fg.muted">
-                        {size(d.bytes)} · {objectsLabel(s.engine, d.objects)}
+                        {size(d.bytes)}
+                        {d.objects >= 0 &&
+                          ` · ${objectsLabel(s.engine, d.objects)}`}
                       </Text>
                     )}
                     {(d?.used_by || []).length > 0 && (

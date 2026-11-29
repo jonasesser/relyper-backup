@@ -204,6 +204,9 @@ type GuardInfo struct {
 	Guard        string   `json:"guard"` // "relyper-docker-guard"
 	Features     []string `json:"features"`
 	RequireLabel bool     `json:"require_label"`
+	// Policy fingerprints the scripts the guard allows (relyper: compared
+	// with Relyper Backup's own to spot a guard older than the server).
+	Policy string `json:"policy,omitempty"`
 }
 
 // Guard returns the guard's description, or an error when the endpoint is

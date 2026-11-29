@@ -31,6 +31,7 @@ import (
 	"github.com/garethgeorge/backrest/internal/oplog"
 	"github.com/garethgeorge/backrest/internal/orchestrator"
 	"github.com/garethgeorge/backrest/internal/relyper/audit"
+	"github.com/garethgeorge/backrest/internal/relyper/dbdump"
 	"github.com/garethgeorge/backrest/internal/relyper/discovery"
 	"github.com/garethgeorge/backrest/internal/relyper/docker"
 	"go.uber.org/zap"
@@ -164,6 +165,9 @@ func (s *Service) Inventory(ctx context.Context, refresh bool) *discovery.Invent
 		ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 		defer cancel()
 		inv = discovery.Discover(ctx, s.docker, discovery.Options{PathMap: s.s.PathMap, SelfID: discovery.SelfContainerID()})
+		// relyper: a guard built from another version allows other dump
+		// scripts (e.g. no database sizes); say so instead of failing quietly.
+		inv.Docker.GuardOutdated = inv.Docker.Access == "guard" && inv.Docker.GuardPolicy != dbdump.PolicyFingerprint()
 		if s.s.DockerConfigError != "" && inv.Docker.Error == "" {
 			inv.Docker.Error = s.s.DockerConfigError
 		}

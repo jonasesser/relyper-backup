@@ -166,7 +166,9 @@ end on a real Easypanel server; rehearse it on a spare server.
    their images.
 7. **Load the database dumps** with the `restore-databases.sh` of each app
    snapshot (it checks checksums and asks before replacing a database).
-   SQLite databases come back with their volume, nothing to load.
+   SQLite databases come back with their volume; the script can copy the
+   consistent copy from the dump over it (`--database=<service>/<path>`,
+   app stopped).
 8. **DNS**: point the domains at the new server. Traefik's certificates are
    restored with the settings; new ones are issued if needed.
 9. **Relyper Backup itself** last: deploy it (`DEPLOYMENT.md`), restore
@@ -202,8 +204,9 @@ latest snapshot into a throwaway container without network and compares the
 counts with the manifest. It never restores into a running production
 database.
 
-Databases that are not detected (SQLite inside an app volume, other
-engines) are backed up as files only; stop the app or dump them from your own
+Databases that are not detected (other engines, SQLite files deeper than
+four directory levels or more than 20 per volume) are backed up as files
+only; stop the app or dump them from your own
 hook if you need consistency.
 
 ## Docker secrets and other non-exportable credentials

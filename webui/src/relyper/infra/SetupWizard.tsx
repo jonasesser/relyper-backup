@@ -65,9 +65,11 @@ export const SetupWizard = ({
   apps,
   easypanel,
   onDone,
+  guardOutdated = false,
 }: {
   apps: AppCoverage[];
   easypanel: boolean;
+  guardOutdated?: boolean;
   onDone: () => void;
 }) => {
   const [config] = useConfig();
@@ -277,6 +279,7 @@ export const SetupWizard = ({
             </Text>
             {dbMode && (
               <DatabaseSetup
+                guardOutdated={guardOutdated}
                 servers={servers}
                 sel={dbSel}
                 setSel={setDbSel}

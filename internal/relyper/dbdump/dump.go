@@ -68,6 +68,9 @@ type Dump struct {
 	// one database of a shared instance without touching the others. Only
 	// made when the instance holds more than one database.
 	Databases []DatabaseDump `json:"databases,omitempty"`
+	// Path is where an SQLite database lives on the Docker host (engine
+	// sqlite; Database is its path inside the volume).
+	Path string `json:"path,omitempty"`
 }
 
 // DatabaseDump is the dump of one database of an instance.
@@ -117,6 +120,14 @@ func DumpApp(ctx context.Context, c *docker.Client, app *discovery.App, base str
 		d, err := dumpOne(ctx, c, s, tmp, log)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", s.Name, err)
+		}
+		m.Dumps = append(m.Dumps, *d)
+	}
+	// relyper: SQLite databases in the app's volumes.
+	for _, db := range SQLiteDatabases(app) {
+		d, err := dumpSQLite(ctx, db, db.Service, tmp, log)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", db.Service, err)
 		}
 		m.Dumps = append(m.Dumps, *d)
 	}
@@ -393,6 +404,9 @@ type VerifyResult struct {
 func Verify(ctx context.Context, c *docker.Client, d Dump, dumpPath string, log io.Writer) (*VerifyResult, error) {
 	if log == nil {
 		log = io.Discard
+	}
+	if d.Engine == discovery.EngineSQLite {
+		return verifySQLite(ctx, d, dumpPath), nil
 	}
 	e, ok := engines[d.Engine]
 	if !ok {
