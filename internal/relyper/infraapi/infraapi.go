@@ -55,6 +55,11 @@ type body struct {
 	Paths []string `json:"paths"`
 	// Tags are the Relyper Backup tags of an app (tags/set).
 	Tags []string `json:"tags"`
+	// Service, Database and Skip for skip/set: mark an app (service empty)
+	// or one database of a service as "no backup wanted".
+	Service  string `json:"service"`
+	Database string `json:"database"`
+	Skip     bool   `json:"skip"`
 	// Snapshot and Pinned for snapshots/pin.
 	Snapshot string `json:"snapshot"`
 	Pinned   bool   `json:"pinned"`
@@ -123,6 +128,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case !get && route == "plan/create":
 		p, err := h.Infra.CreateAppPlan(ctx, infra.CreateAppPlanRequest{AppID: b.App, RepoID: b.Repo, PlanID: b.PlanID, Paths: b.Paths}, user(r))
 		respond(w, p, err)
+	case !get && route == "skip/set":
+		err := h.Infra.SetSkip(b.App, b.Service, b.Database, b.Skip, user(r))
+		respond(w, map[string]any{"app": b.App, "service": b.Service, "database": b.Database, "skip": b.Skip}, err)
 	case !get && route == "tags/set":
 		t, err := h.Infra.SetTags(ctx, b.App, b.Tags, user(r))
 		respond(w, map[string]any{"app": b.App, "tags": t}, err)

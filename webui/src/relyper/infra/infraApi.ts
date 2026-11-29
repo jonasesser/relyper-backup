@@ -51,6 +51,10 @@ export type AppCoverage = {
   database_links?: DatabaseLink[];
   // Containers of earlier Swarm tasks (old deployments): history only.
   old_tasks?: OldTask[];
+  // Marked "no backup wanted": the whole app, or these databases
+  // ("<service>|<item name>").
+  skipped?: boolean;
+  skipped_databases?: string[];
 };
 
 export type DatabaseLink = {
@@ -453,6 +457,11 @@ export const infraApi = {
     }),
   setTags: (app: string, tags: string[]) =>
     call<{ app: string; tags: string[] }>("tags/set", { app, tags }),
+  setSkip: (app: string, service: string, database: string, skip: boolean) =>
+    call<{ app: string; service: string; database: string; skip: boolean }>(
+      "skip/set",
+      { app, service, database, skip },
+    ),
   stageRestore: (app: string) => call<StageResult>("restore/stage", { app }),
   recoveryGuide: (app: string, staging?: string, databases?: string[]) =>
     call<RecoveryGuide>(

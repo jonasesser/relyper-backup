@@ -351,6 +351,58 @@ describe("InfraPage", () => {
     expect(screen.queryByTestId("app-easypanel:blog")).toBeNull();
   });
 
+  it("marks an app or a database as no backup wanted", async () => {
+    const cache = {
+      ...shop,
+      app: "compose:cache",
+      name: "cache",
+      protection: "no_backup_wanted",
+      skipped: true,
+      actions: [],
+      items: [
+        {
+          service: "redis",
+          kind: "database" as const,
+          name: "redis",
+          state: "skipped",
+        },
+      ],
+    };
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      Promise.resolve(
+        String(url).includes("skip/set")
+          ? json(JSON.parse(String(init?.body)))
+          : json(coverage([shop, cache])),
+      ),
+    );
+    renderWithProviders(<InfraPage />);
+    await screen.findByTestId("app-compose:shop");
+    expect(screen.getByTestId("summary-skipped")).toHaveTextContent(
+      "1 no backup wanted",
+    );
+    // A marked app offers to undo the mark, not to mark single databases.
+    const cacheCard = screen.getByTestId("app-compose:cache");
+    expect(cacheCard).toHaveTextContent("Back up again");
+    expect(cacheCard.querySelector("[data-testid=skip-db]")).toBeNull();
+    const shopCard = screen.getByTestId("app-compose:shop");
+    fireEvent.click(shopCard.querySelector("[data-testid=skip-db]")!);
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([u, init]) =>
+            String(u).includes("skip/set") &&
+            String(init?.body) ===
+              JSON.stringify({
+                app: "compose:shop",
+                service: "db",
+                database: "postgres",
+                skip: true,
+              }),
+        ),
+      ).toBe(true),
+    );
+  });
+
   it("shows Easypanel projects, tags and tag groups", async () => {
     let sent: any = null;
     const web = {

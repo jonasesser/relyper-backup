@@ -74,7 +74,11 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 				continue // tag groups repeat their members
 			}
 			o.Apps[a.Protection]++
-			o.AppsTotal++
+			// relyper: apps without data and apps marked "no backup
+			// wanted" need no backup, so they are not counted.
+			if a.Protection != ProtSkipped && a.Protection != ProtNoData {
+				o.AppsTotal++
+			}
 		}
 		// One line per problem kind; the apps are listed on the
 		// Infrastructure page.

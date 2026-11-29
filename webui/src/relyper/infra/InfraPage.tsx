@@ -53,6 +53,8 @@ export const stateColor: Record<string, string> = {
   stopped: "gray",
   no_data: "gray",
   not_needed: "gray",
+  skipped: "gray",
+  no_backup_wanted: "gray",
   unsupported: "orange",
   fully_protected: "green",
   partially_protected: "orange",
@@ -82,6 +84,8 @@ const stateLabel: Record<string, string> = {
   not_ready: "not ready",
   no_data: "no data",
   not_needed: "not needed",
+  skipped: "no backup wanted",
+  no_backup_wanted: "no backup wanted",
   remote: "other node",
 };
 
@@ -116,6 +120,12 @@ export const protectionGroups: {
     label: "unprotected or failed",
     color: "red",
     statuses: ["not_protected", "backup_failed"],
+  },
+  {
+    id: "skipped",
+    label: "no backup wanted",
+    color: "gray",
+    statuses: ["no_backup_wanted"],
   },
   { id: "nodata", label: "no data", color: "gray", statuses: ["no_data"] },
 ];
@@ -606,11 +616,13 @@ export const DatabaseSummary = ({
         {own.map((it, i) => (
           <li key={"o" + i}>
             {it.name} in service <b>{it.service}</b>
-            {it.state === "unsupported"
-              ? ": no dump support, files only"
-              : it.plan
-                ? `: dumped by plan ${it.plan}`
-                : ": dumped once the app has a backup plan"}
+            {it.state === "skipped"
+              ? ": no backup wanted"
+              : it.state === "unsupported"
+                ? ": no dump support, files only"
+                : it.plan
+                  ? `: dumped by plan ${it.plan}`
+                  : ": dumped once the app has a backup plan"}
           </li>
         ))}
         {links.map((l, i) => {
@@ -702,6 +714,15 @@ const AppCard = ({
     }
   };
 
+  // skip marks the app (service "") or one database as "no backup wanted",
+  // or removes the mark.
+  const skip = (service: string, database: string, on: boolean) =>
+    act(
+      service ? `skip:${service}|${database}` : "skip:",
+      () => infraApi.setSkip(app.app, service, database, on),
+      on ? "Marked: no backup wanted" : "Mark removed",
+    );
+
   return (
     <SectionCard title={app.name} description={appDescription(app)}>
       <Stack gap={3} data-testid={`app-${app.app}`}>
@@ -783,6 +804,28 @@ const AppCard = ({
                     {fmt(it.last_snapshot)}
                   </Text>
                 )}
+                {!isGroup &&
+                  !app.skipped &&
+                  it.kind === "database" &&
+                  !!it.service &&
+                  (it.state === "unprotected" ||
+                    (app.skipped_databases || []).includes(
+                      it.service + "|" + it.name,
+                    )) && (
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      loading={busy === `skip:${it.service}|${it.name}`}
+                      onClick={() =>
+                        skip(it.service!, it.name, it.state !== "skipped")
+                      }
+                      data-testid="skip-db"
+                    >
+                      {it.state === "skipped"
+                        ? "Back up again"
+                        : "No backup wanted"}
+                    </Button>
+                  )}
               </Flex>
             </Flex>
           ))}
@@ -907,6 +950,18 @@ const AppCard = ({
               Test database restore
             </Button>
           )}
+          {!isGroup &&
+            (app.skipped || app.protection !== "fully_protected") && (
+              <Button
+                size="sm"
+                variant="ghost"
+                loading={busy === "skip:"}
+                onClick={() => skip("", "", !app.skipped)}
+                data-testid="skip-app"
+              >
+                {app.skipped ? "Back up again" : "No backup wanted"}
+              </Button>
+            )}
           {(hasAppPlan || plan) && (
             <Button
               size="sm"

@@ -394,6 +394,14 @@ without network, labelled `relyper.verify=true`, restores the dump from the
 snapshot, compares the counts and removes the container again; the image
 must be present on the host.
 
+Apps or single databases you do not want backed up (a Redis cache, a test
+app) can be marked "No backup wanted" on their card or database row (MCP
+`set_no_backup_wanted`). They are shown as "no backup wanted" instead of
+unprotected, are not counted on the dashboard and need no restore test.
+Items a plan already backs up keep their state, and a failing backup is
+still reported. The marks are stored in `relyper-skips.json` next to
+`config.json`; "Back up again" removes a mark.
+
 Limits:
 
 - Swarm services running on other nodes are listed as `remote`; their
@@ -499,6 +507,12 @@ password hashes) and `.backrest-ssh/` (SSH private keys and trusted host
 keys). `/data` holds history, logs, MCP access tokens and the MCP audit log;
 it can be lost without losing any backup (MCP clients then have to connect
 again).
+It is still worth a plan of its own when you need proof later: the
+operation history shows every backup, deletion and error (for example a
+full storage), the audit log who did what. Create the app plan of
+`relyper-backup` and check in its preview that the SQLite files of `/data`
+(`oplog.sqlite`) are listed as databases, so they are copied consistently
+(#77). Back it up into another repository than the data it records.
 
 - Keep an offline copy of `config.json` and the SSH keys in a password
   manager or another secure place **outside the protected host**.

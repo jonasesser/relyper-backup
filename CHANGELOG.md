@@ -8,6 +8,9 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
 
 ### Added
 
+- Apps and single databases can be marked "No backup wanted": they no
+  longer count as unprotected in the coverage, filters and dashboard
+  (#83).
 - "Backup now" says "scheduled" right away and no longer reports a lost
   connection (on phones: "Load failed") as a failed backup. (#81)
 - The plan of Easypanel finds its files before every backup: services added

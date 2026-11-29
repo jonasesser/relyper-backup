@@ -62,11 +62,11 @@ func TestStorageValidation(t *testing.T) {
 	st := f.withStorage(t)
 	acme, _ := f.store.Get("acme")
 	bad := []StorageRequest{
-		{Name: "own", Type: "s3", Endpoint: "https://s3.example.com", Bucket: "b", KeyID: "k", SecretKey: "s"},                   // bucket too short
-		{Name: "own", Type: "s3", Endpoint: "http://s3.example.com", Bucket: "bucket", KeyID: "k", SecretKey: "s"},               // no https
-		{Name: "own", Type: "s3", Endpoint: "https://127.0.0.1:9000", Bucket: "bucket", KeyID: "k", SecretKey: "s"},              // loopback
-		{Name: "own", Type: "s3", Endpoint: "https://meta.example.com", Bucket: "bucket", KeyID: "k", SecretKey: "s"},            // metadata
-		{Name: "own", Type: "s3", Endpoint: "https://rebind.example.com", Bucket: "bucket", KeyID: "k", SecretKey: "s"},          // private address
+		{Name: "own", Type: "s3", Endpoint: "https://s3.example.com", Bucket: "b", KeyID: "k", SecretKey: "s"},                                  // bucket too short
+		{Name: "own", Type: "s3", Endpoint: "http://s3.example.com", Bucket: "bucket", KeyID: "k", SecretKey: "s"},                              // no https
+		{Name: "own", Type: "s3", Endpoint: "https://127.0.0.1:9000", Bucket: "bucket", KeyID: "k", SecretKey: "s"},                             // loopback
+		{Name: "own", Type: "s3", Endpoint: "https://meta.example.com", Bucket: "bucket", KeyID: "k", SecretKey: "s"},                           // metadata
+		{Name: "own", Type: "s3", Endpoint: "https://rebind.example.com", Bucket: "bucket", KeyID: "k", SecretKey: "s"},                         // private address
 		{Name: "own", Type: "s3", Endpoint: "https://s3.example.com", Bucket: "bucket", KeyID: "k", SecretKey: "${RELYPER_OIDC_CLIENT_SECRET}"}, // env expansion
 		{Name: "own", Type: "s3", Endpoint: "https://s3.example.com", Bucket: "bucket", Path: "../x", KeyID: "k", SecretKey: "s"},
 		{Name: "own", Type: "s3", Endpoint: "https://user:pw@s3.example.com", Bucket: "bucket", KeyID: "k", SecretKey: "s"},

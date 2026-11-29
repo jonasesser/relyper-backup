@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -130,6 +131,8 @@ func (s *Service) Readiness(ctx context.Context) (*ReadinessReport, error) {
 		switch ac.State {
 		case StateNoData:
 			add("backup", "ok", "the app keeps no data outside its image")
+		case StateSkipped: // relyper
+			add("backup", "ok", "marked: no backup wanted")
 		case StateProtected, StateViaDump, StateRemote:
 			add("backup", "ok", fmt.Sprintf("all data is in a snapshot younger than %d hours", cov.MaxAgeHours))
 		case StateStale, StateNotInSnapshot, StateDisabled, StateUnsupported:
@@ -142,7 +145,8 @@ func (s *Service) Readiness(ctx context.Context) (*ReadinessReport, error) {
 		hasDB := false
 		if app != nil {
 			for _, svc := range app.Services {
-				if svc.Database != nil {
+				// relyper: not for databases marked "no backup wanted".
+				if svc.Database != nil && ac.Protection != ProtSkipped && !slices.Contains(ac.SkippedDatabases, svc.Name+"|"+svc.Database.Engine) {
 					hasDB = true
 				}
 			}

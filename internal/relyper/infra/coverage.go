@@ -34,6 +34,7 @@ const (
 	StateUnsupported   = "unsupported"     // a database without consistent dump support
 	StateNoData        = "no_data"         // app without volumes, bind mounts or databases
 	StateNotNeeded     = "not_needed"      // cache or temporary data, rebuilt by the app
+	StateSkipped       = "skipped"         // relyper: marked by the user: no backup wanted
 )
 
 // Protection is the overall status of an app in the terms of the product
@@ -46,6 +47,7 @@ const (
 	ProtOverdue     = "backup_overdue"            // the latest snapshot is older than the maximum age
 	ProtUnverified  = "restore_not_verified"      // backed up, but no recent successful restore test
 	ProtUnsupported = "unsupported_configuration" // a component cannot be backed up consistently
+	ProtSkipped     = "no_backup_wanted"          // relyper: marked by the user: no backup wanted
 	ProtNoData      = "no_data"                   // nothing to back up
 )
 
@@ -93,6 +95,10 @@ type AppCoverage struct {
 	DatabaseLinks []AppDatabaseLink `json:"database_links,omitempty"`
 	// OldTasks are containers of earlier Swarm tasks: history, not backed up.
 	OldTasks []discovery.OldTask `json:"old_tasks,omitempty"`
+	// Skipped: the app is marked "no backup wanted"; SkippedDatabases lists
+	// the databases marked so, as "<service>|<item name>".
+	Skipped          bool     `json:"skipped,omitempty"`
+	SkippedDatabases []string `json:"skipped_databases,omitempty"`
 }
 
 // CoverageReport covers all apps.
@@ -106,7 +112,7 @@ type CoverageReport struct {
 }
 
 var stateRank = map[string]int{
-	StateNoData: 0, StateNotNeeded: 0, StateProtected: 0, StateViaDump: 0, StateStopped: 0, StateRemote: 1, StateUnsupported: 2, StateStale: 2, StateNotInSnapshot: 3, StateDisabled: 4, StateFailing: 5, StateNotReachable: 6, StateUnprotected: 7,
+	StateNoData: 0, StateNotNeeded: 0, StateSkipped: 0, StateProtected: 0, StateViaDump: 0, StateStopped: 0, StateRemote: 1, StateUnsupported: 2, StateStale: 2, StateNotInSnapshot: 3, StateDisabled: 4, StateFailing: 5, StateNotReachable: 6, StateUnprotected: 7,
 }
 
 var hookRe = regexp.MustCompile(`dump --dir '([^']+)' '([^']+)'`)
@@ -306,6 +312,10 @@ func (s *Service) Coverage(ctx context.Context) (*CoverageReport, error) {
 			}
 		}
 	}
+	marks, err := s.loadSkips()
+	if err != nil {
+		return nil, err
+	}
 	for _, app := range inv.Apps {
 		ac := AppCoverage{App: app.ID, Name: app.Name, Kind: app.Kind, Notes: app.Notes, Project: app.Project, Tags: app.Tags, Members: app.Members, OldTasks: app.OldTasks}
 		for _, svc := range app.Services {
@@ -494,6 +504,7 @@ func (s *Service) Coverage(ctx context.Context) (*CoverageReport, error) {
 			ac.Items = append(ac.Items, item)
 		}
 		ac.Items = append(ac.Items, s.configItems(cfg, runs, inv, &app, ac.Items, hookMembers, now)...)
+		applySkips(&ac, marks)
 		ac.State = StateProtected
 		planSet := map[string]bool{}
 		for _, it := range ac.Items {
@@ -514,6 +525,9 @@ func (s *Service) Coverage(ctx context.Context) (*CoverageReport, error) {
 			ac.Notes = append(ac.Notes, "no volumes, bind mounts or databases: nothing to back up")
 		}
 		s.protection(&ac, now)
+		if ac.Protection != ProtFailed && (ac.Skipped || (len(ac.SkippedDatabases) > 0 && onlySkipped(ac.Items))) {
+			ac.Protection, ac.State, ac.Actions = ProtSkipped, StateSkipped, nil
+		}
 		rep.Apps = append(rep.Apps, ac)
 	}
 	for _, p := range cfg.Plans {
@@ -522,6 +536,50 @@ func (s *Service) Coverage(ctx context.Context) (*CoverageReport, error) {
 		}
 	}
 	return rep, nil
+}
+
+// skippable states are open states a "no backup wanted" mark turns into
+// StateSkipped. Items a plan already covers keep their state.
+var skippable = map[string]bool{StateUnprotected: true, StateNotReachable: true, StateUnsupported: true}
+
+// applySkips applies the user's "no backup wanted" marks to an app. A mark
+// on a whole database server (the item named by the engine alone) also
+// covers its live database files.
+func applySkips(ac *AppCoverage, marks skips) {
+	_, ac.Skipped = marks[ac.App]
+	server := map[string]bool{}
+	for i := range ac.Items {
+		it := &ac.Items[i]
+		if it.Kind != "database" || it.Service == "" {
+			continue
+		}
+		if _, ok := marks[skipKey(ac.App, it.Service, it.Name)]; ok {
+			ac.SkippedDatabases = append(ac.SkippedDatabases, it.Service+"|"+it.Name)
+			if !strings.Contains(it.Name, " ") {
+				server[it.Service] = true
+			}
+			if skippable[it.State] {
+				it.State, it.Detail = StateSkipped, "no backup wanted (marked)"
+			}
+		}
+	}
+	for i := range ac.Items {
+		it := &ac.Items[i]
+		if (ac.Skipped || (it.Kind == "database_files" && server[it.Service])) && skippable[it.State] {
+			it.State, it.Detail = StateSkipped, "no backup wanted (marked)"
+		}
+	}
+}
+
+// onlySkipped reports whether nothing but skipped or not needed items is
+// left.
+func onlySkipped(items []CoverageItem) bool {
+	for _, it := range items {
+		if it.State != StateSkipped && it.State != StateNotNeeded && !(it.Kind == "service" && it.State == StateStopped) {
+			return false
+		}
+	}
+	return true
 }
 
 func allNotNeeded(items []CoverageItem) bool {
@@ -555,7 +613,7 @@ func (s *Service) protection(ac *AppCoverage, now time.Time) {
 	required := 0
 	for _, it := range ac.Items {
 		count[it.State]++
-		if it.State != StateNotNeeded && it.State != StateRemote && it.State != StateStopped {
+		if it.State != StateNotNeeded && it.State != StateSkipped && it.State != StateRemote && it.State != StateStopped {
 			required++
 		}
 	}
