@@ -49,11 +49,14 @@ func (s *BackrestHandler) GetSummaryDashboard(ctx context.Context, req *connect.
 	}
 	// Walk every operation for this instance, newest to oldest, dispatching each
 	// backup to its plan's and its repo's accumulator.
+	flowIssues := relyperFlowIssues{} // relyper: failed forget/hook marks the backup as warning
 	if err := s.oplog.Query(oplog.Query{}.SetInstanceID(cfg.Instance).SetReversed(true), func(op *v1.Operation) error {
 		backupOp := op.GetOperationBackup()
 		if backupOp == nil {
+			flowIssues.note(op) // relyper
 			return nil
 		}
+		op = flowIssues.adjust(op) // relyper
 		if acc, ok := planAccs[op.PlanId]; ok {
 			acc.observe(op, backupOp)
 		}

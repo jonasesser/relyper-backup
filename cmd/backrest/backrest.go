@@ -33,6 +33,7 @@ import (
 	"github.com/garethgeorge/backrest/internal/orchestrator"
 	"github.com/garethgeorge/backrest/internal/relyper/ftpapi"
 	"github.com/garethgeorge/backrest/internal/relyper/health"
+	"github.com/garethgeorge/backrest/internal/relyper/lockrepair"
 	"github.com/garethgeorge/backrest/internal/relyper/mcpapi"
 	"github.com/garethgeorge/backrest/internal/relyper/roles"
 	"github.com/garethgeorge/backrest/internal/relyper/sftpapi"
@@ -144,6 +145,8 @@ func runApp() {
 		defer wg.Done()
 		orch.Run(ctx)
 	}()
+	// relyper: redo cleanups that failed on a stale repository lock
+	go lockrepair.RunAfter(ctx, lockrepair.StartDelay, orch, opLog)
 	go func() {
 		defer wg.Done()
 		syncMgr.RunSync(ctx)

@@ -157,6 +157,10 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
 
 ### Fixed
 
+- The dashboard shows a backup whose retention cleanup or hook failed as
+  "backed up, with warnings" instead of plain green. On start, cleanups
+  that failed on a stale restic lock are run again, and the failed attempts
+  are removed once that worked. (#85)
 - A stale restic lock no longer makes every later forget, prune and check
   fail (backups showed "!" although the snapshot was saved). Cancelled
   restic commands are interrupted instead of killed so they remove their
