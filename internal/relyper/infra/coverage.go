@@ -705,7 +705,8 @@ func (s *Service) unverified(ac *AppCoverage) string {
 
 func hasSupportedDB(ac *AppCoverage) bool {
 	for _, it := range ac.Items {
-		if it.Kind == "database" && it.State != StateUnsupported {
+		// relyper #95: databases marked "no backup wanted" need no test.
+		if it.Kind == "database" && it.State != StateUnsupported && it.State != StateSkipped {
 			return true
 		}
 	}
@@ -725,7 +726,8 @@ func mergeItem(base, eval CoverageItem) CoverageItem {
 func createPlanAction(ac *AppCoverage) string {
 	var own []string
 	for _, it := range ac.Items {
-		if it.Kind == "database" && it.State != StateUnsupported {
+		// relyper #95: databases marked "no backup wanted" need no test.
+		if it.Kind == "database" && it.State != StateUnsupported && it.State != StateSkipped {
 			own = append(own, it.Name+" ("+it.Service+")")
 		}
 	}

@@ -386,6 +386,14 @@ func statsSummary(engine string, st map[string]int64) string {
 		}
 		parts = append(parts, fmt.Sprintf("%s: %d %s", n, st[n], plural(int(st[n]), one, many)))
 	}
+	var total int64
+	for _, n := range st {
+		total += n
+	}
+	if total == 0 {
+		// relyper #95: an empty database restores trivially; say so.
+		return strings.Join(parts, ", ") + " – same as at backup time, but the database was already empty (no " + many + ") when it was backed up"
+	}
 	return strings.Join(parts, ", ") + " – same as at backup time"
 }
 

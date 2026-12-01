@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -123,7 +122,6 @@ func (s *Service) Readiness(ctx context.Context) (*ReadinessReport, error) {
 		repos[r.Id] = rr
 		rep.Repos = append(rep.Repos, rr)
 	}
-	inv := s.Inventory(ctx, false)
 	for _, ac := range cov.Apps {
 		ar := AppReadiness{App: ac.App, Name: ac.Name}
 		add := func(name, status, detail string) { ar.Checks = append(ar.Checks, Check{name, status, detail}) }
@@ -141,16 +139,9 @@ func (s *Service) Readiness(ctx context.Context) (*ReadinessReport, error) {
 			add("backup", "failed", "some data is not protected ("+ac.State+")")
 		}
 		// 2. Database verification.
-		app := inv.Find(ac.App)
-		hasDB := false
-		if app != nil {
-			for _, svc := range app.Services {
-				// relyper: not for databases marked "no backup wanted".
-				if svc.Database != nil && ac.Protection != ProtSkipped && !slices.Contains(ac.SkippedDatabases, svc.Name+"|"+svc.Database.Engine) {
-					hasDB = true
-				}
-			}
-		}
+		// relyper #95: the same rule as coverage, so SQLite databases count
+		// too and skipped ones do not.
+		hasDB := ac.Protection != ProtSkipped && len(ac.Databases) > 0 && hasSupportedDB(&ac)
 		if hasDB {
 			v := s.store.verifications(ac.App)
 			switch {

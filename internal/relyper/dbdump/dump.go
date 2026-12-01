@@ -394,8 +394,8 @@ type VerifyResult struct {
 	Image    string           `json:"image"`
 	OK       bool             `json:"ok"`
 	Problems []string         `json:"problems,omitempty"`
-	Expected map[string]int64 `json:"expected"`
-	Restored map[string]int64 `json:"restored"`
+	Expected map[string]int64 `json:"expected,omitempty"`
+	Restored map[string]int64 `json:"restored,omitempty"`
 	Duration string           `json:"duration"`
 }
 
