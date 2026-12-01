@@ -99,6 +99,7 @@ Details: `MCP.md`.
 | Security hardening and patch level | done | #38 – Docker guard, read-only container, `RELYPER_HOOK_COMMANDS`, restic 0.20.0, dependency updates; see `SECURITY.md` |
 | Easypanel template | open | Needs a real Easypanel server to verify paths |
 | Dashboard redesign | done | #28 – backup health summary above the upstream dashboard |
+| Storage total and limit per repository | done | #90 – total on top of Infrastructure > Storage; limit with warning from 80 %, optional backup stop; use = latest stats + data added since (estimate) |
 
 ## Phase 7 – Backup as a service for customers (in progress)
 

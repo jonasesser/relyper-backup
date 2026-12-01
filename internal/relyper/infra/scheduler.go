@@ -4,6 +4,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/garethgeorge/backrest/internal/relyper/quota"
+
 	"go.uber.org/zap"
 )
 
@@ -13,6 +15,9 @@ import (
 // sends a notification when the coverage of an app gets worse than
 // "protected". A failure never touches backups.
 func (s *Service) Run(ctx context.Context) {
+	// Refuse backups into repositories whose storage limit is reached.
+	quota.SetGate(s.BackupAllowed)
+	defer quota.SetGate(nil)
 	go s.watchOperations(ctx)
 	go s.migratePlans(ctx)
 	// Give the server time to start before the first round.
@@ -49,6 +54,7 @@ func (s *Service) tick(ctx context.Context) {
 		zap.S().Warnw("writing the recovery inventory", "error", err)
 	}
 	s.checkStorage(ctx, cfg, now)
+	s.checkLimits(cfg)
 	if len(s.s.NotifyURLs) > 0 {
 		s.checkOverduePlans(cfg, now)
 	}

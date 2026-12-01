@@ -12,6 +12,7 @@ import (
 	"github.com/garethgeorge/backrest/internal/metric"
 	"github.com/garethgeorge/backrest/internal/oplog"
 	"github.com/garethgeorge/backrest/internal/protoutil"
+	"github.com/garethgeorge/backrest/internal/relyper/quota" // relyper: storage limit
 	"github.com/garethgeorge/backrest/pkg/restic"
 	"go.uber.org/zap"
 )
@@ -143,6 +144,14 @@ func (t *BackupTask) Run(ctx context.Context, st ScheduledTask, runner TaskRunne
 	plan, err := runner.GetPlan(t.PlanID())
 	if err != nil {
 		return notifyError(err)
+	}
+
+	// relyper: refuse the backup when the repository's storage limit is
+	// reached (internal/relyper/quota); before the start hooks, so no dump runs.
+	if !t.dryRun {
+		if err := quota.Check(t.RepoID()); err != nil {
+			return notifyError(err)
+		}
 	}
 
 	if err := runner.ExecuteHooks(ctx, []v1.Hook_Condition{

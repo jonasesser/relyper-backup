@@ -156,6 +156,17 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 			o.Attention = append(o.Attention, "storage of "+r.Repo+" is almost full")
 		}
 	}
+	if cfg, err := s.cfg(); err == nil {
+		states := s.limitStates(cfg)
+		for _, r := range cfg.Repos {
+			switch states[r.Id] {
+			case LimitReached:
+				o.Attention = append(o.Attention, "storage limit of "+r.Id+" reached")
+			case LimitWarning:
+				o.Attention = append(o.Attention, "storage limit of "+r.Id+" almost reached")
+			}
+		}
+	}
 	if s.store != nil {
 		o.LastDBRestore, o.LastFileRestore = s.store.lastVerified()
 	}

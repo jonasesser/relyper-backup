@@ -28,6 +28,13 @@ type RepoUsage struct {
 	StatsAt      string       `json:"stats_at,omitempty"`
 	Storage      *StorageInfo `json:"storage,omitempty"`
 	Plans        []PlanUsage  `json:"plans"`
+	// Used is what the limit is compared with: Stored plus what backups
+	// added since the stats run (see limits.go); UsedEstimated is true when
+	// snapshot sizes (before compression) are part of it.
+	Used          int64      `json:"used_bytes"`
+	UsedEstimated bool       `json:"used_estimated,omitempty"`
+	Limit         *RepoLimit `json:"limit,omitempty"`
+	LimitState    string     `json:"limit_state,omitempty"`
 	// Pinned snapshots are kept until they are unpinned, newest first.
 	Pinned []PinnedSnapshot `json:"pinned"`
 }
@@ -67,6 +74,10 @@ func (s *Service) Usage(ctx context.Context) ([]RepoUsage, error) {
 			}
 		}
 	}
+	limits, err := s.loadLimits()
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now()
 	out := []RepoUsage{}
 	for _, r := range cfg.Repos {
@@ -80,7 +91,9 @@ func (s *Service) Usage(ctx context.Context) ([]RepoUsage, error) {
 		}
 		if s.d.OpLog != nil && r.Guid != "" {
 			var statsAt int64
+			var used usedStorage
 			_ = s.d.OpLog.Query(oplog.Query{}.SetRepoGUID(r.Guid), func(op *v1.Operation) error {
+				used.add(op)
 				if st := op.GetOperationStats(); st != nil && st.Stats != nil && op.UnixTimeStartMs >= statsAt {
 					statsAt = op.UnixTimeStartMs
 					ru.Stored, ru.Uncompressed, ru.Snapshots = st.Stats.TotalSize, st.Stats.TotalUncompressedSize, st.Stats.SnapshotCount
@@ -120,6 +133,11 @@ func (s *Service) Usage(ctx context.Context) ([]RepoUsage, error) {
 				}
 				return nil
 			})
+			ru.Used, ru.UsedEstimated = used.result()
+		}
+		if l, ok := limits[r.Id]; ok {
+			ru.Limit = &l
+			ru.LimitState = limitState(ru.Used, &l)
 		}
 		for id, pu := range plans {
 			pu.Apps = apps[id]

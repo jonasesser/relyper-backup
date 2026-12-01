@@ -63,6 +63,9 @@ type body struct {
 	// Snapshot and Pinned for snapshots/pin.
 	Snapshot string `json:"snapshot"`
 	Pinned   bool   `json:"pinned"`
+	// LimitBytes and Block for limit/set (0 removes the limit).
+	LimitBytes int64 `json:"limit_bytes"`
+	Block      bool  `json:"block"`
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -137,6 +140,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case !get && route == "snapshots/pin":
 		err := h.Infra.SetPinned(ctx, b.Repo, b.Snapshot, b.Pinned, user(r))
 		respond(w, map[string]any{"repo": b.Repo, "snapshot": b.Snapshot, "pinned": b.Pinned}, err)
+	case !get && route == "limit/set":
+		l, err := h.Infra.SetRepoLimit(b.Repo, b.LimitBytes, b.Block, user(r))
+		respond(w, map[string]any{"repo": b.Repo, "limit": l}, err)
 	case !get && route == "restore/stage":
 		res, err := h.Infra.StageAppRestore(ctx, b.App, user(r))
 		respond(w, res, err)

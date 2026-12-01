@@ -1,5 +1,5 @@
 // relyper: tests for the storage use view.
-import { screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { renderWithProviders } from "../../test/render";
 import { StorageUsage, bytes } from "./StorageUsage";
@@ -19,6 +19,7 @@ describe("StorageUsage", () => {
                 uncompressed_bytes: 8 * 1024 ** 3,
                 snapshots: 40,
                 stats_at: "2026-11-28T10:00:00Z",
+                used_bytes: 5 * 1024 ** 3,
                 plans: [
                   {
                     plan: "app-budget",
@@ -46,6 +47,17 @@ describe("StorageUsage", () => {
                   },
                 ],
               },
+              {
+                repo: "local",
+                location: "/backups",
+                stored_bytes: 0,
+                snapshots: 0,
+                used_bytes: 9 * 1024 ** 3,
+                used_estimated: true,
+                limit: { bytes: 10 * 1024 ** 3, block: true },
+                limit_state: "warning",
+                plans: [],
+              },
             ]),
             { status: 200, headers: { "Content-Type": "application/json" } },
           ),
@@ -66,6 +78,41 @@ describe("StorageUsage", () => {
     expect(pinned).toHaveTextContent("Pinned snapshots (1)");
     expect(pinned).toHaveTextContent("abcdef01");
     expect(pinned).toHaveTextContent("Unpin");
+  });
+
+  it("adds up all repositories and shows the limit", async () => {
+    renderWithProviders(<StorageUsage />);
+    const total = await screen.findByTestId("usage-total");
+    expect(total).toHaveTextContent("about 14.0 GB on the storage");
+    expect(total).toHaveTextContent(
+      "2 repositories · 14 snapshots · 1 with limit",
+    );
+    expect(total).toHaveTextContent("1 not measured");
+    expect(total).toHaveTextContent("local: over 80 %");
+    const limit = screen.getByTestId("usage-limit-local");
+    expect(limit).toHaveTextContent("about 9.0 GB of 10.0 GB limit (90 %)");
+    expect(limit).toHaveTextContent("New backups are refused at the limit.");
+    expect(screen.queryByTestId("usage-limit-hosteurope")).toBeNull();
+  });
+
+  it("sets a limit", async () => {
+    renderWithProviders(<StorageUsage />);
+    fireEvent.click(await screen.findByTestId("usage-limit-open-hosteurope"));
+    fireEvent.change(screen.getByTestId("usage-limit-value-hosteurope"), {
+      target: { value: "20" },
+    });
+    fireEvent.click(screen.getByTestId("usage-limit-save-hosteurope"));
+    await waitFor(() => {
+      const post = (fetch as any).mock.calls.find((c: any[]) =>
+        String(c[0]).includes("limit/set"),
+      );
+      expect(post).toBeTruthy();
+      expect(JSON.parse(post[1].body)).toEqual({
+        repo: "hosteurope",
+        limit_bytes: 20 * 1024 ** 3,
+        block: true,
+      });
+    });
   });
 
   it("formats sizes", () => {

@@ -423,7 +423,24 @@ export type RepoUsage = {
   storage?: StorageInfo;
   plans: PlanUsage[];
   pinned?: PinnedSnapshot[];
+  // used_bytes is what the limit is compared with: the latest stats plus
+  // what backups added since then (estimated when used_estimated).
+  used_bytes: number;
+  used_estimated?: boolean;
+  limit?: RepoLimit;
+  limit_state?: "ok" | "warning" | "reached";
 };
+
+export type RepoLimit = {
+  bytes: number;
+  block: boolean;
+  by?: string;
+  at?: string;
+};
+
+// Share of the limit from which a repository is shown as almost full
+// (LimitWarnPercent on the server).
+export const LIMIT_WARN_PERCENT = 80;
 
 export type PinnedSnapshot = {
   id: string;
@@ -454,6 +471,12 @@ export const infraApi = {
       repo,
       snapshot,
       pinned,
+    }),
+  setLimit: (repo: string, limitBytes: number, block: boolean) =>
+    call<{ repo: string; limit: RepoLimit | null }>("limit/set", {
+      repo,
+      limit_bytes: limitBytes,
+      block,
     }),
   setTags: (app: string, tags: string[]) =>
     call<{ app: string; tags: string[] }>("tags/set", { app, tags }),

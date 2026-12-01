@@ -483,7 +483,13 @@ Relyper Backup sends a message when
   10) percent free, and when it has enough again. Free space is measured
   hourly for local repositories and daily for SFTP repositories with a key
   (the server must support the statvfs extension); other backends do not
-  report free space.
+  report free space;
+- a repository gets close to (80 %) or reaches the storage limit set in
+  Infrastructure > Storage, and when it is below again. The use is the
+  latest `restic stats` plus what backups added since then (before
+  compression, so rather too high). A limit set to stop backups refuses
+  new backups (not dry runs) with an error until space is freed with
+  forget and prune or the limit is raised.
 
 The same subject is sent at most once per hour. After a restart an open
 problem is reported once more. Upstream's per-plan hooks (Discord, Slack,

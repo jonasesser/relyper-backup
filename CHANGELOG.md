@@ -8,6 +8,11 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
 
 ### Added
 
+- Infrastructure > Storage shows the total of all repositories on top.
+  Every repository can get a storage limit (warning from 80 %, notification
+  and dashboard entry; optionally new backups are refused at the limit,
+  forget, prune, check and restore never are). Limits are kept in
+  `relyper-limits.json` next to the configuration. (#90)
 - Apps and single databases can be marked "No backup wanted": they no
   longer count as unprotected in the coverage, filters and dashboard
   (#83).

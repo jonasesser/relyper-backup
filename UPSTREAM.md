@@ -81,6 +81,7 @@ Keep this list current; it is the merge checklist.
 | `webui/src/components/ui/toaster.tsx` | toasts use the screen width on phones | #70 |
 | `webui/src/features/dashboard/SummaryDashboard.tsx` | long config/data paths wrap | #70 |
 | `webui/src/features/plans/PlanView.tsx` | "Backup now" / dry run: "scheduled" right away; a lost connection (`isConnectionLost`, mobile Safari "Load failed") is not reported as a failed backup | #81 |
+| `internal/orchestrator/tasks/taskbackup.go` | `quota.Check` before the start hooks: a backup into a repository whose storage limit is reached (and set to stop backups) fails (`internal/relyper/quota`, limits in `internal/relyper/infra/limits.go`) | #90 |
 | `internal/hook/types/command.go` | `hookpolicy.Check` before a command hook runs (`RELYPER_HOOK_COMMANDS`) | #38 |
 | `webui/project.inlang/settings.json` | vendored message-format plugin; messages read from `.relyper-messages/` | #3, #14 |
 | `webui/.gitignore`, `.dockerignore` | generated message catalogs; Docker build context | #11, #14 |
