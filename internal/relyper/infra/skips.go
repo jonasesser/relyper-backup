@@ -1,4 +1,5 @@
-// Relyper-owned: apps and databases the user does not want backed up.
+// Relyper-owned: apps, databases and single volumes the user does not want
+// backed up.
 //
 // Some apps hold nothing worth keeping (a Redis cache, a test app, the
 // operation history of a tool). Marking them keeps the coverage honest:
@@ -28,9 +29,10 @@ type Skip struct {
 	At string `json:"at"`
 }
 
-// skips maps an app ID, or "<app ID>|<service>|<database>" for one
-// database (as the coverage item names it: the engine for the whole server,
-// "<engine> <name>" for a single database), to its mark.
+// skips maps an app ID, or "<app ID>|<service>|<item>" for one item of a
+// service, to its mark. The item is named as the coverage names it: for a
+// database the engine (whole server) or "<engine> <name>"; for a volume its
+// name, for a bind mount its host path.
 type skips map[string]Skip
 
 type skipsFile struct {
@@ -75,8 +77,8 @@ func (s *Service) loadSkips() (skips, error) {
 	return f.Skips, nil
 }
 
-// SetSkip marks an app (service "") or one database of one of its services
-// as not to be backed up, or removes the mark.
+// SetSkip marks an app (service "") or one item (database, volume, bind
+// mount) of one of its services as not to be backed up, or removes the mark.
 func (s *Service) SetSkip(appID, service, database string, skip bool, actor string) error {
 	if !discovery.ValidAppID(appID) || strings.HasPrefix(appID, discovery.KindGroup+":") ||
 		strings.ContainsAny(service+database, "|\n") || len(service) > 255 || len(database) > 1100 || (service == "") != (database == "") {

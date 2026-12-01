@@ -96,9 +96,11 @@ type AppCoverage struct {
 	// OldTasks are containers of earlier Swarm tasks: history, not backed up.
 	OldTasks []discovery.OldTask `json:"old_tasks,omitempty"`
 	// Skipped: the app is marked "no backup wanted"; SkippedDatabases lists
-	// the databases marked so, as "<service>|<item name>".
+	// the databases marked so, SkippedItems other items of a service
+	// (volumes, bind mounts), both as "<service>|<item name>".
 	Skipped          bool     `json:"skipped,omitempty"`
 	SkippedDatabases []string `json:"skipped_databases,omitempty"`
+	SkippedItems     []string `json:"skipped_items,omitempty"` // relyper: #92
 }
 
 // CoverageReport covers all apps.
@@ -528,7 +530,7 @@ func (s *Service) Coverage(ctx context.Context) (*CoverageReport, error) {
 			ac.Notes = append(ac.Notes, "no volumes, bind mounts or databases: nothing to back up")
 		}
 		s.protection(&ac, now)
-		if ac.Protection != ProtFailed && (ac.Skipped || (len(ac.SkippedDatabases) > 0 && onlySkipped(ac.Items))) {
+		if ac.Protection != ProtFailed && (ac.Skipped || (len(ac.SkippedDatabases)+len(ac.SkippedItems) > 0 && onlySkipped(ac.Items))) {
 			ac.Protection, ac.State, ac.Actions = ProtSkipped, StateSkipped, nil
 		}
 		rep.Apps = append(rep.Apps, ac)
@@ -547,23 +549,29 @@ var skippable = map[string]bool{StateUnprotected: true, StateNotReachable: true,
 
 // applySkips applies the user's "no backup wanted" marks to an app. A mark
 // on a whole database server (the item named by the engine alone) also
-// covers its live database files.
+// covers its live database files. Other items of a service (volumes, bind
+// mounts) are marked one by one by service and item name.
 func applySkips(ac *AppCoverage, marks skips) {
 	_, ac.Skipped = marks[ac.App]
 	server := map[string]bool{}
 	for i := range ac.Items {
 		it := &ac.Items[i]
-		if it.Kind != "database" || it.Service == "" {
+		if it.Service == "" || it.Kind == "service" {
 			continue
 		}
-		if _, ok := marks[skipKey(ac.App, it.Service, it.Name)]; ok {
+		if _, ok := marks[skipKey(ac.App, it.Service, it.Name)]; !ok {
+			continue
+		}
+		if it.Kind == "database" {
 			ac.SkippedDatabases = append(ac.SkippedDatabases, it.Service+"|"+it.Name)
 			if !strings.Contains(it.Name, " ") {
 				server[it.Service] = true
 			}
-			if skippable[it.State] {
-				it.State, it.Detail = StateSkipped, "no backup wanted (marked)"
-			}
+		} else {
+			ac.SkippedItems = append(ac.SkippedItems, it.Service+"|"+it.Name)
+		}
+		if skippable[it.State] {
+			it.State, it.Detail = StateSkipped, "no backup wanted (marked)"
 		}
 	}
 	for i := range ac.Items {

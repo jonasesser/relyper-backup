@@ -45,8 +45,8 @@ type SetTagsIn struct {
 
 type SetSkipIn struct {
 	AppID    string `json:"app_id" jsonschema:"app ID from discover_apps (not a group)"`
-	Service  string `json:"service,omitempty" jsonschema:"service of the database; empty for the whole app"`
-	Database string `json:"database,omitempty" jsonschema:"the database as get_backup_coverage names it: the engine (e.g. redis) for the whole server, or engine and name (e.g. 'mongodb shop')"`
+	Service  string `json:"service,omitempty" jsonschema:"service of the item; empty for the whole app"`
+	Database string `json:"database,omitempty" jsonschema:"the item of the service exactly as get_backup_coverage names it: a database (the engine, e.g. redis, for the whole server, or engine and name, e.g. 'mongodb shop'), a volume (its name) or a bind mount (its host path); empty for the whole app"`
 	Skip     bool   `json:"skip" jsonschema:"true: no backup wanted; false: remove the mark"`
 }
 
@@ -161,8 +161,8 @@ func registerInfraTools(r *registrar) {
 			return &SetTagsOut{AppID: in.AppID, Tags: t}, nil
 		})
 
-	addTool(r, toolSpec{Name: "set_no_backup_wanted", Title: "Mark app or database as no backup wanted", Scope: mcpauth.ScopePlansManage, Idempotent: true,
-		Description: "Marks an app, or the database of one of its services, as deliberately not backed up (e.g. a cache), or removes the mark. Marked items show as \"no backup wanted\" in the coverage instead of unprotected and do not count as open. Only mark what the person said they do not need backed up."},
+	addTool(r, toolSpec{Name: "set_no_backup_wanted", Title: "Mark app, database or volume as no backup wanted", Scope: mcpauth.ScopePlansManage, Idempotent: true,
+		Description: "Marks an app, or one item of one of its services (a database, a volume or a bind mount), as deliberately not backed up (e.g. a cache or a log volume), or removes the mark. Marked items show as \"no backup wanted\" in the coverage instead of unprotected and do not count as open. Only mark what the person said they do not need backed up."},
 		func(ctx context.Context, c caller, in SetSkipIn) (*SetSkipIn, error) {
 			if err := inf.SetSkip(in.AppID, in.Service, in.Database, in.Skip, c.actor()); err != nil {
 				return nil, err

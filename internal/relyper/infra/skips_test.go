@@ -91,3 +91,63 @@ func TestSkips(t *testing.T) {
 		t.Fatalf("still skipped: %s", p)
 	}
 }
+
+// A single volume can be marked: it no longer counts as open, the other
+// volumes of the app still do.
+func TestSkipVolume(t *testing.T) {
+	root := t.TempDir()
+	st, err := sqlitestore.NewMemorySqliteStore(t)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ol, err := oplog.NewOpLog(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &v1.Config{Instance: "i", Repos: []*v1.Repo{{Id: "r", Guid: "g"}}}
+	s := &Service{s: Settings{DumpDir: filepath.Join(root, "dumps"), TagsPath: filepath.Join(root, "relyper-tags.json"), CoverageMaxAge: 48 * time.Hour},
+		d: Deps{Config: &config.MemoryStore{Config: cfg}, OpLog: ol}}
+	s.inv = &discovery.Inventory{Docker: discovery.Host{Available: true}, Apps: []discovery.App{
+		{ID: "compose:web", Name: "web", Kind: discovery.KindCompose, Services: []discovery.Service{{Name: "app", State: "running", Data: []discovery.Data{
+			{Type: "volume", Name: "uploads", HostPath: "/v/uploads", BackupPath: "/v/uploads", ContainerPath: "/uploads", Class: discovery.ClassPersistent},
+			{Type: "bind", HostPath: "/srv/history", ContainerPath: "/history", Class: discovery.ClassPersistent}, // not mounted into Relyper Backup
+		}}}},
+	}}
+	s.invAt = time.Now()
+	if s.store, err = openStore(filepath.Join(root, "state.json")); err != nil {
+		t.Fatal(err)
+	}
+	coverage := func() AppCoverage {
+		rep, err := s.Coverage(context.Background())
+		if err != nil || len(rep.Apps) != 1 {
+			t.Fatal(err, rep)
+		}
+		return rep.Apps[0]
+	}
+	if err := s.SetSkip("compose:web", "app", "/srv/history", true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	a := coverage()
+	if a.Protection == ProtSkipped || len(a.SkippedItems) != 1 || a.SkippedItems[0] != "app|/srv/history" {
+		t.Fatalf("one marked: %s %v", a.Protection, a.SkippedItems)
+	}
+	for _, it := range a.Items {
+		if it.Kind == "data" && (it.Name == "/srv/history") != (it.State == StateSkipped) {
+			t.Errorf("%s: %s", it.Name, it.State)
+		}
+	}
+	if err := s.SetSkip("compose:web", "app", "uploads", true, "test"); err != nil {
+		t.Fatal(err)
+	}
+	// The app definition is still open: marking every volume is not
+	// marking the app.
+	if a = coverage(); len(a.SkippedItems) != 2 {
+		t.Fatalf("both marked: %v", a.SkippedItems)
+	}
+	if err := s.SetSkip("compose:web", "app", "uploads", false, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if a = coverage(); a.Protection == ProtSkipped || len(a.SkippedItems) != 1 {
+		t.Fatalf("unmarked: %s %v", a.Protection, a.SkippedItems)
+	}
+}

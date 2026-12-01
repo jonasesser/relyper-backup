@@ -401,6 +401,23 @@ describe("InfraPage", () => {
         ),
       ).toBe(true),
     );
+    // Volumes and bind mounts can be marked one by one.
+    fireEvent.click(shopCard.querySelector("[data-testid=skip-item]")!);
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([u, init]) =>
+            String(u).includes("skip/set") &&
+            String(init?.body) ===
+              JSON.stringify({
+                app: "compose:shop",
+                service: "web",
+                database: "uploads",
+                skip: true,
+              }),
+        ),
+      ).toBe(true),
+    );
   });
 
   it("shows Easypanel projects, tags and tag groups", async () => {

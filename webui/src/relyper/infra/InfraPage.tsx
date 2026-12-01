@@ -75,6 +75,9 @@ export const stateColor: Record<string, string> = {
   failed: "red",
 };
 
+// Open states a "no backup wanted" mark applies to (as in the backend).
+const skippableStates = ["unprotected", "not_reachable", "unsupported"];
+
 const stateLabel: Record<string, string> = {
   protected: "protected",
   covered_by_dump: "via dump",
@@ -714,8 +717,8 @@ const AppCard = ({
     }
   };
 
-  // skip marks the app (service "") or one database as "no backup wanted",
-  // or removes the mark.
+  // skip marks the app (service "") or one item of a service (database,
+  // volume, bind mount) as "no backup wanted", or removes the mark.
   const skip = (service: string, database: string, on: boolean) =>
     act(
       service ? `skip:${service}|${database}` : "skip:",
@@ -806,12 +809,13 @@ const AppCard = ({
                 )}
                 {!isGroup &&
                   !app.skipped &&
-                  it.kind === "database" &&
+                  (it.kind === "database" || it.kind === "data") &&
                   !!it.service &&
-                  (it.state === "unprotected" ||
-                    (app.skipped_databases || []).includes(
-                      it.service + "|" + it.name,
-                    )) && (
+                  (skippableStates.includes(it.state) ||
+                    [
+                      ...(app.skipped_databases || []),
+                      ...(app.skipped_items || []),
+                    ].includes(it.service + "|" + it.name)) && (
                     <Button
                       size="xs"
                       variant="ghost"
@@ -819,7 +823,9 @@ const AppCard = ({
                       onClick={() =>
                         skip(it.service!, it.name, it.state !== "skipped")
                       }
-                      data-testid="skip-db"
+                      data-testid={
+                        it.kind === "database" ? "skip-db" : "skip-item"
+                      }
                     >
                       {it.state === "skipped"
                         ? "Back up again"

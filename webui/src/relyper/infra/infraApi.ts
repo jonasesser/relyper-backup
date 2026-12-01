@@ -55,6 +55,8 @@ export type AppCoverage = {
   // ("<service>|<item name>").
   skipped?: boolean;
   skipped_databases?: string[];
+  // Volumes and bind mounts marked so ("<service>|<item name>").
+  skipped_items?: string[];
 };
 
 export type DatabaseLink = {

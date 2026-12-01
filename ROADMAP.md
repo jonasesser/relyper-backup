@@ -99,6 +99,7 @@ Details: `MCP.md`.
 | Security hardening and patch level | done | #38 – Docker guard, read-only container, `RELYPER_HOOK_COMMANDS`, restic 0.20.0, dependency updates; see `SECURITY.md` |
 | Easypanel template | open | Needs a real Easypanel server to verify paths |
 | Dashboard redesign | done | #28 – backup health summary above the upstream dashboard |
+| "No backup wanted" per volume or bind mount | done | #92 – key `<app>|<service>|<item name>` in relyper-skips.json; UI button per open item; MCP set_no_backup_wanted |
 | Log/metrics volumes not needed; plan contents on the plan page | done | #91 – class `logs` by path (log dirs, `*.log`, Docker container logs, Loki, Prometheus); plan page box groups plan paths by app/volume |
 | Storage total and limit per repository | done | #90 – total on top of Infrastructure > Storage; limit with warning from 80 %, optional backup stop; use = latest stats + data added since (estimate) |
 

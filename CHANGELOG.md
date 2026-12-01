@@ -8,6 +8,10 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
 
 ### Added
 
+- "No backup wanted" can be set on a single volume or bind mount of a
+  service (Infrastructure page and MCP `set_no_backup_wanted`), not only on
+  a whole app or database. Anonymous volumes get a new name when the
+  container is recreated; mark them again then. (#92)
 - Log and metrics data (mounts on log paths such as `/var/log/...`,
   `.../logs`, `*.log`, Docker's container logs, Loki and Prometheus data)
   count as "not needed" in the coverage and are no longer chosen by default
