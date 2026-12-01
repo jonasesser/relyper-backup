@@ -306,22 +306,34 @@ func (s *Service) verifySource(ctx context.Context, lg *testLog, rec *VerifyReco
 		name := dumpName(d)
 		local := filepath.Join(tmp, filepath.Base(d.File))
 		lg.Stagef("%s: downloading the dump %s (%s) from the snapshot", name, d.File, formatBytes(d.Bytes))
-		// relyper #96: a download over a slow or flaky connection (FTP) can
-		// break off; try a second time before calling the dump unreadable.
+		// relyper #96, #98: FTP storage at times answers a read with "does
+		// not exist" for a pack that is there (seen with dumps of 50 MB and
+		// more; the same download worked minutes later). Try up to three
+		// times with a pause before calling the dump unreadable.
 		var err error
-		for attempt := 1; attempt <= 2; attempt++ {
+		for attempt := 1; attempt <= downloadAttempts; attempt++ {
 			var f *os.File
 			f, err = os.OpenFile(local, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 			if err != nil {
 				return 0, err
 			}
-			err = repo.Dump(ctx, src.run.snapshot.Id, path.Join(src.dir, d.File), f)
+			dctx, cancel := context.WithTimeout(ctx, downloadTimeout)
+			err = repo.Dump(dctx, src.run.snapshot.Id, path.Join(src.dir, d.File), f)
+			timedOut := dctx.Err() == context.DeadlineExceeded
+			cancel()
 			f.Close()
-			if err == nil || ctx.Err() != nil || attempt == 2 {
+			if err != nil && timedOut {
+				err = fmt.Errorf("no result after %s; the storage is too slow or the connection hangs", downloadTimeout)
+			}
+			if err == nil || ctx.Err() != nil || attempt == downloadAttempts {
 				break
 			}
 			lg.Problem(resticError(err))
-			lg.Stagef("%s: downloading the dump again (second try)", name)
+			select {
+			case <-ctx.Done():
+			case <-time.After(downloadPause):
+			}
+			lg.Stagef("%s: downloading the dump again (try %d of %d)", name, attempt+1, downloadAttempts)
 		}
 		if err != nil {
 			msg := "reading the dump from the snapshot failed: " + resticError(err)
@@ -443,6 +455,15 @@ func short(id string) string {
 	}
 	return id
 }
+
+// Downloading one dump from the repository: time limit per try, number of
+// tries and the pause between them.
+const (
+	downloadTimeout  = 45 * time.Minute
+	downloadAttempts = 3
+)
+
+var downloadPause = 30 * time.Second
 
 const (
 	sampleFiles    = 5

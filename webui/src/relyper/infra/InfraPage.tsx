@@ -613,6 +613,12 @@ const AppCard = ({
   const hasDB = items.some((i) => i.kind === "database");
   const hasAppPlan = items.some((i) => i.kind === "database" && i.plan);
   const plan = (app.plans || [])[0];
+  // relyper: restore tests have their own cards with a button each, so
+  // "run a … restore test" is not repeated under "What to do".
+  const hasTests = hasAppPlan || (app.plans || []).length > 0;
+  const actions = (app.actions || []).filter(
+    (a) => !(hasTests && /^Run a (database|file) restore test/.test(a)),
+  );
   // Search hits other than the app's own name are listed, and services are
   // shown when the hit is in a service (image, domain, container, …).
   // When the app's own name matches, the other hits add nothing.
@@ -780,11 +786,11 @@ const AppCard = ({
             {n}
           </Text>
         ))}
-        {(app.actions || []).length > 0 && (
+        {actions.length > 0 && (
           <Box fontSize="sm" data-testid="app-actions">
             <Text fontWeight="medium">What to do</Text>
             <Stack as="ol" gap={0.5} pl={5} listStyleType="decimal">
-              {app.actions!.map((a) => (
+              {actions.map((a) => (
                 <li key={a}>{a}</li>
               ))}
             </Stack>
@@ -831,7 +837,13 @@ const AppCard = ({
           database={hasAppPlan}
           plans={app.plans || []}
         />
-        <Flex gap={2} wrap="wrap">
+        <Flex
+          gap={2}
+          wrap="wrap"
+          borderTopWidth="1px"
+          pt={3}
+          data-testid="app-buttons"
+        >
           {services.length > 0 && (
             <Button
               size="sm"

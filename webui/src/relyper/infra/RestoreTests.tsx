@@ -222,34 +222,74 @@ const TestBlock = <R extends VerifyRecord | RestoreTestRecord>({
   // closed them.
   const shown = open ?? (running || (!!view && !view.ok));
   const current = view?.steps.filter((s) => s.state === "running").pop();
+  const needsRun = !running && (!view || !view.ok);
+  const accent = running
+    ? "blue.500"
+    : !view
+      ? "border"
+      : view.ok
+        ? "green.500"
+        : "red.500";
+  const hasDetails = !!view && view.steps.length + (details ? 1 : 0) > 0;
+  // relyper: each test is its own card: name, state and its button on one
+  // row, then what happened, then the step log on request.
   return (
-    <Box data-testid={testId} fontSize="sm">
-      <Flex gap={2} align="center" wrap="wrap">
-        <Text fontWeight="medium">{title}</Text>
-        {!view && <Text color="fg.muted">not run yet</Text>}
-        {view && running && (
-          <Badge colorPalette="blue" data-testid="test-running">
-            <Spinner size="xs" /> running
-          </Badge>
-        )}
-        {view && !running && (
-          <Badge colorPalette={view.ok ? "green" : "red"}>
-            {view.ok ? "OK" : "Failed"}
-          </Badge>
-        )}
-        {view && (
-          <Text color="fg.muted" fontSize="xs">
-            {running
-              ? `since ${time(view.started)}`
-              : `${dateTime(view.started)}${
-                  view.finished
-                    ? `, took ${duration(view.started, view.finished)}`
-                    : ""
-                }`}
-            {` · ${triggerLabel(view.trigger)}`}
-          </Text>
-        )}
+    <Box
+      data-testid={testId}
+      fontSize="sm"
+      borderWidth="1px"
+      borderLeftWidth="4px"
+      borderLeftColor={accent}
+      borderRadius="md"
+      p={3}
+      bg="bg.panel"
+    >
+      <Flex gap={2} align="center" justify="space-between" wrap="wrap">
+        <Flex gap={2} align="center" wrap="wrap" minW={0}>
+          <Text fontWeight="semibold">{title}</Text>
+          {!view && <Badge colorPalette="gray">not run yet</Badge>}
+          {view && running && (
+            <Badge colorPalette="blue" data-testid="test-running">
+              <Spinner size="xs" /> running
+            </Badge>
+          )}
+          {view && !running && (
+            <Badge colorPalette={view.ok ? "green" : "red"}>
+              {view.ok ? "OK" : "Failed"}
+            </Badge>
+          )}
+        </Flex>
+        {/* relyper: a failed or missing test gets a prominent button. */}
+        <Button
+          size="sm"
+          variant={needsRun ? "solid" : "outline"}
+          colorPalette={needsRun ? "blue" : undefined}
+          loading={busy}
+          disabled={running}
+          onClick={onRun}
+          data-testid={`${testId}-run`}
+        >
+          {running
+            ? "Test running…"
+            : !view
+              ? "Run test now"
+              : view.ok
+                ? "Run again"
+                : "Run test again"}
+        </Button>
       </Flex>
+      {view && (
+        <Text color="fg.muted" fontSize="xs" mt={1}>
+          {running
+            ? `Running since ${time(view.started)}`
+            : `${dateTime(view.started)}${
+                view.finished
+                  ? `, took ${duration(view.started, view.finished)}`
+                  : ""
+              }`}
+          {` · ${triggerLabel(view.trigger)}`}
+        </Text>
+      )}
       {running && current && (
         <Text fontSize="xs" color="blue.600" mt={1} wordBreak="break-word">
           Now: {current.text}…
@@ -277,37 +317,23 @@ const TestBlock = <R extends VerifyRecord | RestoreTestRecord>({
           {dateTime(previous.time)}
         </Text>
       )}
-      <Flex gap={2} mt={2} wrap="wrap">
+      {hasDetails && (
         <Button
-          size="sm"
-          variant="outline"
-          loading={busy}
-          disabled={running}
-          onClick={onRun}
-          data-testid={`${testId}-run`}
+          size="xs"
+          variant="plain"
+          px={0}
+          mt={1}
+          h="auto"
+          color="fg.muted"
+          textDecoration="underline"
+          onClick={() => setOpen(!shown)}
+          data-testid={`${testId}-details`}
         >
-          {running ? "Test running…" : view ? "Run again" : "Run test"}
+          {shown ? "Hide steps and details" : "Show steps and details"}
         </Button>
-        {view && view.steps.length + (details ? 1 : 0) > 0 && (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={() => setOpen(!shown)}
-            data-testid={`${testId}-details`}
-          >
-            {shown ? "Hide details" : "Show details"}
-          </Button>
-        )}
-      </Flex>
+      )}
       {view && shown && (
-        <Stack
-          gap={3}
-          mt={2}
-          p={3}
-          borderWidth="1px"
-          borderRadius="md"
-          fontSize="xs"
-        >
+        <Stack gap={3} mt={2} pt={3} borderTopWidth="1px" fontSize="xs">
           {view.steps.length > 0 ? (
             <StepList steps={view.steps} />
           ) : (
@@ -371,6 +397,7 @@ export const RestoreTests = ({
   const key = planList.join(",");
   const [res, setRes] = useState<Results[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [how, setHow] = useState(false);
   const load = useCallback(() => {
     const ps = key ? key.split(",") : [""];
     Promise.all(ps.map((p) => infraApi.results(app, p)))
@@ -409,19 +436,53 @@ export const RestoreTests = ({
       p={3}
       borderWidth="1px"
       borderRadius="md"
+      bg="bg.subtle"
       data-testid="restore-tests"
     >
       <Box>
-        <Text fontWeight="medium" fontSize="sm">
-          Restore tests
-        </Text>
+        <Text fontWeight="semibold">Restore tests</Text>
         <Text fontSize="xs" color="fg.muted" data-testid="restore-tests-info">
-          A restore test never touches your running apps or their live data.
-          {database &&
-            " The database test loads this app's dumps from the newest snapshots (its own plan or a shared database plan) into a throwaway container (same image, no network), checks that every database has the same tables as at backup time and deletes the container. SQLite copies are checked in a temporary folder."}
-          {planList.length > 0 &&
-            " The file test restores a few sample files of a plan into a temporary folder, checks their sizes and deletes the folder."}
+          Checks that the backups of this app can really be restored. A test
+          never touches your running apps or their live data.{" "}
+          <Button
+            size="xs"
+            variant="plain"
+            px={0}
+            h="auto"
+            textDecoration="underline"
+            onClick={() => setHow(!how)}
+            data-testid="restore-tests-how"
+          >
+            {how ? "Less" : "How it works"}
+          </Button>
         </Text>
+        {how && (
+          <Stack
+            as="ul"
+            gap={0.5}
+            pl={4}
+            mt={1}
+            fontSize="xs"
+            color="fg.muted"
+            listStyleType="disc"
+          >
+            {database && (
+              <li>
+                Database test: loads this app&apos;s dumps from the newest
+                snapshots (its own plan or a shared database plan) into a
+                throwaway container (same image, no network), checks that every
+                database has the same tables as at backup time and deletes the
+                container. SQLite copies are checked in a temporary folder.
+              </li>
+            )}
+            {planList.length > 0 && (
+              <li>
+                File test: restores a few sample files of one plan into a
+                temporary folder, checks their sizes and deletes the folder.
+              </li>
+            )}
+          </Stack>
+        )}
       </Box>
       {database && (
         <TestBlock<VerifyRecord>
