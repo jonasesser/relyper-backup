@@ -24,13 +24,26 @@ func TestClassifyData(t *testing.T) {
 		{"bind", "/app/settings.yml", false, ClassConfiguration},
 		{"volume", "/app/uploads", false, ClassPersistent},
 		{"volume", "/var/www/html", false, ClassPersistent},
+		{"volume", "/var/log/gitlab", false, ClassLogs},
+		{"volume", "/var/log/asterisk", false, ClassLogs},
+		{"volume", "/logs", false, ClassLogs},
+		{"volume", "/app/storage/logs", false, ClassLogs},
+		{"bind", "/app/server.log", false, ClassLogs},
+		{"bind", "/var/lib/docker/containers", false, ClassLogs},
+		{"volume", "/loki", false, ClassLogs},
+		{"volume", "/var/lib/prometheus", false, ClassLogs},
+		{"bind", "/etc/prometheus/prometheus.yml", false, ClassConfiguration},
+		{"volume", "/etc/prometheus", false, ClassConfiguration},
+		{"volume", "/var/opt/gitlab", false, ClassPersistent},
+		{"volume", "/app/catalog", false, ClassPersistent},
+		{"volume", "/app/blogs", false, ClassPersistent},
 	}
 	for _, c := range cases {
 		if got := classifyData(c.typ, c.dest, c.db); got != c.want {
 			t.Errorf("classifyData(%s, %s) = %s, want %s", c.typ, c.dest, got, c.want)
 		}
 	}
-	if Backed(ClassCache) || Backed(ClassTemporary) || Backed(ClassDatabase) || !Backed(ClassConfiguration) || !Backed(ClassPersistent) {
+	if Backed(ClassCache) || Backed(ClassTemporary) || Backed(ClassDatabase) || Backed(ClassLogs) || !Backed(ClassConfiguration) || !Backed(ClassPersistent) {
 		t.Error("Backed")
 	}
 }

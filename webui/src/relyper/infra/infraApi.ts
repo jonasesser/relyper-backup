@@ -452,7 +452,41 @@ export type PinnedSnapshot = {
 // PINNED_TAG marks a snapshot kept until it is unpinned (restic tag).
 export const PINNED_TAG = "relyper-pinned";
 
+export type PlanPath = {
+  path: string;
+  kind:
+    | "data"
+    | "easypanel_service"
+    | "dumps"
+    | "inventory"
+    | "deployment"
+    | "other";
+  app?: string;
+  service?: string;
+  name?: string;
+  container_path?: string;
+  class?: string;
+  excluded?: boolean;
+};
+
+export type PlanDatabase = {
+  app?: string;
+  service?: string;
+  database: string;
+  except?: string[];
+};
+
+export type PlanContents = {
+  plan: string;
+  paths: PlanPath[];
+  databases?: PlanDatabase[];
+  listed_files?: string;
+  excludes?: string[];
+};
+
 export const infraApi = {
+  planContents: (plan: string) =>
+    call<PlanContents>(`plan-contents?plan=${encodeURIComponent(plan)}`),
   usage: () => call<RepoUsage[]>("usage"),
   coverage: (refresh = false) =>
     call<CoverageReport>("coverage" + (refresh ? "?refresh=1" : "")),

@@ -153,7 +153,7 @@ type Data struct {
 	// DatabaseFiles marks the live files of a database. They are not backed
 	// up as files (inconsistent while running); the database is dumped.
 	DatabaseFiles bool `json:"database_files,omitempty"`
-	// Class is persistent, configuration, database, cache or temporary.
+	// Class is persistent, configuration, database, cache, temporary, logs or source.
 	Class string `json:"class"`
 	// SQLite lists SQLite database files found in the data (paths relative
 	// to it). Apps like Actual or Vaultwarden keep their database this way.

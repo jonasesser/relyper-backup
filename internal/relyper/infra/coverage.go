@@ -401,6 +401,9 @@ func (s *Service) Coverage(ctx context.Context) (*CoverageReport, error) {
 				case d.Class == discovery.ClassSource:
 					item.Kind, item.State = "source_mount", StateNotNeeded
 					item.Detail = "read-only mount through which Relyper Backup reads other apps' data; backed up through those apps (and the Easypanel card), not here"
+				case d.Class == discovery.ClassLogs: // relyper: log and metrics data
+					item.State = StateNotNeeded
+					item.Detail = "logs or metrics: not needed to restore the app, not backed up"
 				case d.Class == discovery.ClassCache || d.Class == discovery.ClassTemporary:
 					item.State = StateNotNeeded
 					item.Detail = d.Class + " data is rebuilt by the app and not backed up"

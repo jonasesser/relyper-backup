@@ -35,6 +35,7 @@ import { OperationListView } from "../operations/OperationListView";
 import { OperationTreeView } from "../operations/OperationTreeView";
 import * as m from "../../paraglide/messages";
 import { isConnectionLost } from "../../relyper/network"; // relyper
+import { PlanContents } from "../../relyper/plans/PlanContents"; // relyper: #91
 
 export const PlanView = ({ plan }: React.PropsWithChildren<{ plan: Plan }>) => {
   const [config, _] = useConfig();
@@ -154,6 +155,8 @@ export const PlanView = ({ plan }: React.PropsWithChildren<{ plan: Plan }>) => {
           </MenuRoot>
         </Group>
       </Flex>
+
+      <PlanContents plan={plan} /* relyper: #91 what the plan backs up */ />
 
       <TabsRoot defaultValue="tree" lazyMount>
         <TabsList>

@@ -20,6 +20,9 @@ const (
 	ClassDatabase      = "database"      // live database files, protected by the dump
 	ClassCache         = "cache"         // can be rebuilt, not backed up
 	ClassTemporary     = "temporary"     // tmpfs or /tmp, not backed up
+	// ClassLogs is log files or a log or metrics store (Loki, Prometheus):
+	// not needed to restore the app, not backed up by default.
+	ClassLogs = "logs"
 	// ClassSource is a read-only mount of Relyper Backup itself through
 	// which it reads the data of other apps (/var/lib/docker/volumes,
 	// /etc/easypanel, …); it is backed up through those apps.
@@ -28,7 +31,7 @@ const (
 
 // Backed reports whether data of this class belongs in a backup.
 func Backed(class string) bool {
-	return class != ClassCache && class != ClassTemporary && class != ClassDatabase && class != ClassSource
+	return class != ClassCache && class != ClassTemporary && class != ClassLogs && class != ClassDatabase && class != ClassSource
 }
 
 // DeploymentFile is a file that defines how an app is deployed, e.g. its
@@ -42,6 +45,12 @@ var (
 	cacheSeg  = regexp.MustCompile(`(^|/)(\.?cache|caches|cache-?data)(/|$)`)
 	tmpSeg    = regexp.MustCompile(`^/(tmp|var/tmp|run)(/|$)`)
 	configExt = regexp.MustCompile(`\.(conf|cfg|ini|ya?ml|json|toml|env|xml|properties)$`)
+	// logSeg matches log directories and files: /var/log/gitlab, /logs,
+	// /app/storage/logs, /app/server.log, and Docker's own container logs.
+	logSeg = regexp.MustCompile(`(^|/)(logs?|var/log)(/|$)|\.log$|^/var/lib/docker/containers(/|$)`)
+	// metricsSeg matches the data of log and metrics stores whose content
+	// is collected again after a restore (Loki, Prometheus).
+	metricsSeg = regexp.MustCompile(`(^|/)(loki|prometheus|promtail)(/|$)`)
 )
 
 // classify returns the class of a mount from its type and container path.
@@ -54,9 +63,13 @@ func classifyData(mountType, containerPath string, databaseFiles bool) string {
 		return ClassTemporary
 	case cacheSeg.MatchString(strings.ToLower(p)):
 		return ClassCache
+	case logSeg.MatchString(strings.ToLower(p)):
+		return ClassLogs
 	case strings.HasPrefix(p, "/etc/") || p == "/etc" || p == "/config" || strings.HasPrefix(p, "/config/") ||
 		strings.HasSuffix(p, "/conf") || strings.HasSuffix(p, "/config") || configExt.MatchString(p):
 		return ClassConfiguration
+	case metricsSeg.MatchString(strings.ToLower(p)):
+		return ClassLogs
 	}
 	return ClassPersistent
 }

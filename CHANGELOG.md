@@ -8,6 +8,12 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
 
 ### Added
 
+- Log and metrics data (mounts on log paths such as `/var/log/...`,
+  `.../logs`, `*.log`, Docker's container logs, Loki and Prometheus data)
+  count as "not needed" in the coverage and are no longer chosen by default
+  in new app plans. The plan page shows what the plan backs up: apps,
+  volumes with their container paths, databases, Easypanel folders, other
+  paths and excludes (`GET /relyper/infra/plan-contents`). (#91)
 - Infrastructure > Storage shows the total of all repositories on top.
   Every repository can get a storage limit (warning from 80 %, notification
   and dashboard entry; optionally new backups are refused at the limit,

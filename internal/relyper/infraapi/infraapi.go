@@ -93,6 +93,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		rep, err := h.Infra.Coverage(ctx)
 		respond(w, rep, err)
+	case get && route == "plan-contents":
+		c, err := h.Infra.PlanContents(ctx, r.URL.Query().Get("plan"))
+		if errors.Is(err, infra.ErrPlanNotFound) {
+			fail(w, http.StatusNotFound, err)
+			return
+		}
+		respond(w, c, err)
 	case get && route == "usage":
 		u, err := h.Infra.Usage(ctx)
 		respond(w, u, err)

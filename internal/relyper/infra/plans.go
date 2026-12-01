@@ -206,6 +206,9 @@ func (s *Service) ProposeAppPlan(ctx context.Context, appID string) (*AppPlan, e
 				continue // the dump protects them
 			case d.BackupPath == "":
 				p.Skipped = append(p.Skipped, fmt.Sprintf("%s: %s is not mounted into Relyper Backup", svc.Name, d.HostPath))
+			case d.Class == discovery.ClassLogs:
+				add(PlanItem{Path: d.BackupPath, Kind: "data", Service: svc.Name, Label: label, Class: d.Class,
+					Note: "logs or metrics are not needed to restore the app; choose them if you want to keep them"})
 			case !discovery.Backed(d.Class):
 				add(PlanItem{Path: d.BackupPath, Kind: "data", Service: svc.Name, Label: label, Class: d.Class,
 					Note: d.Class + " data is usually rebuilt by the app; choose it if you need it"})
