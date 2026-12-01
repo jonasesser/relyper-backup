@@ -306,15 +306,26 @@ func (s *Service) verifySource(ctx context.Context, lg *testLog, rec *VerifyReco
 		name := dumpName(d)
 		local := filepath.Join(tmp, filepath.Base(d.File))
 		lg.Stagef("%s: downloading the dump %s (%s) from the snapshot", name, d.File, formatBytes(d.Bytes))
-		f, err := os.OpenFile(local, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-		if err != nil {
-			return 0, err
+		// relyper #96: a download over a slow or flaky connection (FTP) can
+		// break off; try a second time before calling the dump unreadable.
+		var err error
+		for attempt := 1; attempt <= 2; attempt++ {
+			var f *os.File
+			f, err = os.OpenFile(local, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+			if err != nil {
+				return 0, err
+			}
+			err = repo.Dump(ctx, src.run.snapshot.Id, path.Join(src.dir, d.File), f)
+			f.Close()
+			if err == nil || ctx.Err() != nil || attempt == 2 {
+				break
+			}
+			lg.Problem(resticError(err))
+			lg.Stagef("%s: downloading the dump again (second try)", name)
 		}
-		err = repo.Dump(ctx, src.run.snapshot.Id, path.Join(src.dir, d.File), f)
-		f.Close()
 		if err != nil {
-			msg := "reading the dump from the snapshot failed: " + firstLine(err.Error())
-			lg.Problem(msg)
+			msg := "reading the dump from the snapshot failed: " + resticError(err)
+			lg.Problem(resticError(err))
 			rec.OK = false
 			rec.Results = append(rec.Results, dbdump.VerifyResult{Service: d.Service, Database: d.Database, Engine: d.Engine, Image: d.Image, Problems: []string{msg}})
 			continue
@@ -561,7 +572,7 @@ func (s *Service) restoreTest(ctx context.Context, lg *testLog, planID, trigger,
 		rf := RestoredFile{Path: c.path, Size: c.size}
 		lg.Stagef("Restoring %s (%s) and checking its size", c.path, formatBytes(c.size))
 		if _, err := repo.Restore(ctx, run.snapshot.Id, c.path, target, nil); err != nil {
-			rf.Error = firstLine(err.Error())
+			rf.Error = resticError(err)
 		} else if fi, err := os.Stat(filepath.Join(target, path.Base(c.path))); err != nil {
 			rf.Error = "restored file not found"
 		} else if fi.Size() != c.size {

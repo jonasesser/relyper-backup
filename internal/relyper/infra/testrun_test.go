@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/garethgeorge/backrest/pkg/restic"
 )
 
 func TestTestLogSteps(t *testing.T) {
@@ -82,5 +84,19 @@ func TestFormatBytes(t *testing.T) {
 		if got := formatBytes(n); got != want {
 			t.Errorf("formatBytes(%d) = %q, want %q", n, got, want)
 		}
+	}
+}
+
+func TestResticError(t *testing.T) {
+	err := &restic.CmdError{Command: `"/usr/local/bin/restic dump 9a2c /data/re..."`, Err: &restic.ErrorWithOutput{
+		Err:    errors.New("exit status 1"),
+		Output: "repository 1234 opened\n\nLoad(<data/abc>, 0, 0) failed: 421 Too many connections\nFatal: cannot dump file: unexpected EOF\n",
+	}}
+	got := resticError(err)
+	if !strings.Contains(got, "421 Too many connections") || !strings.Contains(got, "Fatal: cannot dump file") || !strings.Contains(got, "exit status 1") {
+		t.Fatalf("got %q", got)
+	}
+	if got := resticError(errors.New("plain\nsecond")); got != "plain" {
+		t.Fatalf("plain error: %q", got)
 	}
 }

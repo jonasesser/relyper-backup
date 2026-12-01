@@ -5,7 +5,10 @@ package infra
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"time"
+
+	"github.com/garethgeorge/backrest/pkg/restic"
 )
 
 // Kinds of restore tests.
@@ -202,4 +205,31 @@ func formatBytes(n int64) string {
 		exp++
 	}
 	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGT"[exp])
+}
+
+// resticError describes a failed restic command by what restic printed
+// (its last lines), not only by the shortened command line and exit code.
+// restic does not print the repository password or the environment.
+func resticError(err error) string {
+	var out *restic.ErrorWithOutput
+	if !errors.As(err, &out) {
+		return firstLine(err.Error())
+	}
+	var lines []string
+	for _, l := range strings.Split(out.Output, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) > 6 {
+		lines = lines[len(lines)-6:]
+	}
+	msg := strings.Join(lines, " / ")
+	if len(msg) > 900 {
+		msg = "…" + msg[len(msg)-900:]
+	}
+	if msg == "" {
+		return "restic failed without output (" + firstLine(out.Err.Error()) + ")"
+	}
+	return "restic: " + msg + " (" + firstLine(out.Err.Error()) + ")"
 }
