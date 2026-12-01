@@ -134,7 +134,7 @@ func TestGuardDatabasePlan(t *testing.T) {
 		if d.Database == "" || len(d.Stats) != 1 {
 			t.Fatalf("dump %+v", d)
 		}
-		r, err := dbdump.Verify(ctx, c, d, filepath.Join(dir, d.File), &log)
+		r, err := dbdump.Verify(ctx, c, d, filepath.Join(dir, d.File), dbdump.LogProgress(&log))
 		if err != nil || !r.OK {
 			t.Fatalf("verify %s/%s through the guard: %v %+v\n%s", d.Service, d.Database, err, r, log.String())
 		}

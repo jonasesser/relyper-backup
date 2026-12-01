@@ -10,10 +10,13 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
+	"strings"
 	"time"
 
 	v1 "github.com/garethgeorge/backrest/gen/go/v1"
 	"github.com/garethgeorge/backrest/internal/relyper/dbdump"
+	"github.com/garethgeorge/backrest/internal/relyper/discovery"
+	"go.uber.org/zap"
 )
 
 // VerifyRecord is a database verification from a snapshot.
@@ -28,6 +31,7 @@ type VerifyRecord struct {
 	Error        string                `json:"error,omitempty"`
 	Results      []dbdump.VerifyResult `json:"results,omitempty"`
 	Trigger      string                `json:"trigger"` // manual, schedule
+	Steps        []TestStep            `json:"steps,omitempty"`
 }
 
 // RestoreTestRecord is a file restore test from a snapshot.
@@ -41,6 +45,7 @@ type RestoreTestRecord struct {
 	Error        string         `json:"error,omitempty"`
 	Files        []RestoredFile `json:"files,omitempty"`
 	Trigger      string         `json:"trigger"`
+	Steps        []TestStep     `json:"steps,omitempty"`
 }
 
 // RestoredFile is one sample file of a restore test.
@@ -71,18 +76,46 @@ func (s *Service) plan(cfg *v1.Config, id string) *v1.Plan {
 // VerifyApp restores the database dumps of the app from the latest snapshot
 // of its app plan into throwaway containers and checks their content.
 func (s *Service) VerifyApp(ctx context.Context, appID, trigger, actor string) (*VerifyRecord, error) {
+	lg, err := s.beginTest(TestDatabase, appID, trigger)
+	if err != nil {
+		return nil, err
+	}
+	return s.verifyApp(ctx, lg, appID, trigger, actor)
+}
+
+// StartVerifyApp starts a database restore test in the background. It
+// fails at once if one is already running for the app; everything else
+// shows up in the live test (LiveTest) and the stored results.
+func (s *Service) StartVerifyApp(appID, trigger, actor string) error {
+	lg, err := s.beginTest(TestDatabase, appID, trigger)
+	if err != nil {
+		return err
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Hour)
+		defer cancel()
+		if _, err := s.verifyApp(ctx, lg, appID, trigger, actor); err != nil {
+			zap.S().Warnw("database verification", "app", appID, "error", err)
+		}
+	}()
+	return nil
+}
+
+func (s *Service) verifyApp(ctx context.Context, lg *testLog, appID, trigger, actor string) (rec *VerifyRecord, err error) {
+	defer func() {
+		if rec == nil {
+			lg.end(false, err)
+		}
+	}()
+	lg.Stage("Finding the newest snapshot with the database dumps of " + appID)
 	if s.docker == nil {
 		return nil, errors.New("docker is not available")
 	}
-	if !s.lock("verify:" + appID) {
-		return nil, errors.New("a verification of this app is already running")
-	}
-	defer s.unlock("verify:" + appID)
 	cfg, err := s.cfg()
 	if err != nil {
 		return nil, err
 	}
-	rec := &VerifyRecord{App: appID, Time: fmtTime(time.Now()), Trigger: trigger}
+	rec = &VerifyRecord{App: appID, Time: fmtTime(time.Now()), Trigger: trigger}
 	var plan *v1.Plan
 	var run planRun
 	var dumpBase string
@@ -97,11 +130,14 @@ func (s *Service) VerifyApp(ctx context.Context, appID, trigger, actor string) (
 		}
 	}
 	if plan == nil {
+		rec = nil
 		return nil, fmt.Errorf("no snapshot with database dumps of %s yet: create an app plan and run a backup first", appID)
 	}
 	rec.Plan, rec.Repo, rec.SnapshotID = plan.Id, plan.Repo, run.snapshot.Id
 	rec.SnapshotTime = fmtTime(time.UnixMilli(run.snapshot.UnixTimeMs))
+	lg.Done(fmt.Sprintf("snapshot %s from %s, plan %s, repository %s", short(rec.SnapshotID), rec.SnapshotTime, plan.Id, plan.Repo))
 	finish := func(err error) (*VerifyRecord, error) {
+		rec.Steps = lg.end(rec.OK && err == nil, err)
 		if err != nil {
 			rec.OK, rec.Error = false, err.Error()
 		}
@@ -121,6 +157,7 @@ func (s *Service) VerifyApp(ctx context.Context, appID, trigger, actor string) (
 		return finish(err)
 	}
 	dir := dbdump.Dir(dumpBase, appID)
+	lg.Stage("Reading the list of database dumps (manifest) from the snapshot")
 	var mb bytes.Buffer
 	if err := repo.Dump(ctx, run.snapshot.Id, path.Join(dir, dbdump.ManifestName), &mb); err != nil {
 		return finish(fmt.Errorf("reading the dump manifest from the snapshot: %w", err))
@@ -129,40 +166,113 @@ func (s *Service) VerifyApp(ctx context.Context, appID, trigger, actor string) (
 	if err := json.Unmarshal(mb.Bytes(), &m); err != nil {
 		return finish(fmt.Errorf("the dump manifest in the snapshot is unreadable: %w", err))
 	}
+	if len(m.Dumps) == 0 {
+		return finish(errors.New("the snapshot contains no database dump"))
+	}
+	lg.Done(fmt.Sprintf("%d %s: %s", len(m.Dumps), plural(len(m.Dumps), "database", "databases"), dumpNames(m.Dumps)))
+	lg.Stage("Creating a temporary folder for the downloaded dumps")
 	tmp, err := s.tmpDir("verify-")
 	if err != nil {
 		return finish(err)
 	}
-	defer os.RemoveAll(tmp)
-	rec.OK = len(m.Dumps) > 0
+	rec.OK = true
 	for _, d := range m.Dumps {
+		name := dumpName(d)
 		local := filepath.Join(tmp, filepath.Base(d.File))
+		lg.Stagef("%s: downloading the dump %s (%s) from the snapshot", name, d.File, formatBytes(d.Bytes))
 		f, err := os.OpenFile(local, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 		if err != nil {
+			os.RemoveAll(tmp)
 			return finish(err)
 		}
 		err = repo.Dump(ctx, run.snapshot.Id, path.Join(dir, d.File), f)
 		f.Close()
 		if err != nil {
+			msg := "reading the dump from the snapshot failed: " + firstLine(err.Error())
+			lg.Problem(msg)
 			rec.OK = false
-			rec.Results = append(rec.Results, dbdump.VerifyResult{Service: d.Service, Engine: d.Engine, Image: d.Image, Problems: []string{"reading the dump from the snapshot failed: " + firstLine(err.Error())}})
+			rec.Results = append(rec.Results, dbdump.VerifyResult{Service: d.Service, Database: d.Database, Engine: d.Engine, Image: d.Image, Problems: []string{msg}})
 			continue
 		}
 		vctx, cancel := context.WithTimeout(ctx, 2*time.Hour)
-		r, err := dbdump.Verify(vctx, s.docker, d, local, nil)
+		r, err := dbdump.Verify(vctx, s.docker, d, local, prefixed{lg, name + ": "})
 		cancel()
 		_ = os.Remove(local)
 		if err != nil {
+			lg.Problem(firstLine(err.Error()))
 			rec.OK = false
-			rec.Results = append(rec.Results, dbdump.VerifyResult{Service: d.Service, Engine: d.Engine, Image: d.Image, Problems: []string{firstLine(err.Error())}})
+			rec.Results = append(rec.Results, dbdump.VerifyResult{Service: d.Service, Database: d.Database, Engine: d.Engine, Image: d.Image, Problems: []string{firstLine(err.Error())}})
 			continue
 		}
 		rec.Results = append(rec.Results, *r)
-		if !r.OK {
+		if r.OK {
+			lg.Result(true, name+": restore test passed", statsSummary(d.Engine, r.Expected))
+		} else {
 			rec.OK = false
+			lg.Result(false, name+": restore test failed", strings.Join(r.Problems, "; "))
 		}
 	}
+	lg.Stage("Deleting the temporary folder")
+	if err := os.RemoveAll(tmp); err != nil {
+		lg.Problem(firstLine(err.Error()))
+	}
 	return finish(nil)
+}
+
+func dumpName(d dbdump.Dump) string {
+	if d.Database != "" && d.Database != d.Service {
+		return d.Service + "/" + d.Database
+	}
+	return d.Service
+}
+
+func dumpNames(ds []dbdump.Dump) string {
+	names := make([]string, 0, len(ds))
+	for _, d := range ds {
+		names = append(names, dumpName(d)+" ("+d.Engine+")")
+	}
+	return strings.Join(names, ", ")
+}
+
+// statsUnit is what the dump-time counts of an engine count per database.
+func statsUnit(engine string) (one, many string) {
+	switch engine {
+	case discovery.EngineMongo:
+		return "collection", "collections"
+	case discovery.EngineRedis:
+		return "key", "keys"
+	}
+	return "table", "tables"
+}
+
+// statsSummary describes the counts recorded at dump time, e.g.
+// "shop: 12 tables, crm: 3 tables".
+func statsSummary(engine string, st map[string]int64) string {
+	if len(st) == 0 {
+		return "restored and readable"
+	}
+	one, many := statsUnit(engine)
+	names := make([]string, 0, len(st))
+	for n := range st {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	parts := make([]string, 0, 6)
+	for i, n := range names {
+		if i == 5 {
+			parts = append(parts, fmt.Sprintf("and %d more", len(names)-5))
+			break
+		}
+		parts = append(parts, fmt.Sprintf("%s: %d %s", n, st[n], plural(int(st[n]), one, many)))
+	}
+	return strings.Join(parts, ", ") + " – same as at backup time"
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 func verifySummary(r *VerifyRecord) string {
@@ -204,10 +314,37 @@ const (
 // into a temporary directory and checks their sizes. It proves that the
 // repository, its password and the data are usable for a restore.
 func (s *Service) RestoreTest(ctx context.Context, planID, trigger, actor string) (*RestoreTestRecord, error) {
-	if !s.lock("restoretest:" + planID) {
-		return nil, errors.New("a restore test of this plan is already running")
+	lg, err := s.beginTest(TestFiles, planID, trigger)
+	if err != nil {
+		return nil, err
 	}
-	defer s.unlock("restoretest:" + planID)
+	return s.restoreTest(ctx, lg, planID, trigger, actor)
+}
+
+// StartRestoreTest starts a file restore test in the background; see
+// StartVerifyApp.
+func (s *Service) StartRestoreTest(planID, trigger, actor string) error {
+	lg, err := s.beginTest(TestFiles, planID, trigger)
+	if err != nil {
+		return err
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Hour)
+		defer cancel()
+		if _, err := s.restoreTest(ctx, lg, planID, trigger, actor); err != nil {
+			zap.S().Warnw("restore test", "plan", planID, "error", err)
+		}
+	}()
+	return nil
+}
+
+func (s *Service) restoreTest(ctx context.Context, lg *testLog, planID, trigger, actor string) (rec *RestoreTestRecord, err error) {
+	defer func() {
+		if rec == nil {
+			lg.end(false, err)
+		}
+	}()
+	lg.Stage("Finding the newest snapshot of plan " + planID)
 	cfg, err := s.cfg()
 	if err != nil {
 		return nil, err
@@ -218,10 +355,12 @@ func (s *Service) RestoreTest(ctx context.Context, planID, trigger, actor string
 	}
 	run := s.planRun(cfg, planID)
 	if run.snapshot == nil {
-		return nil, fmt.Errorf("plan %q has no snapshot yet", planID)
+		return nil, fmt.Errorf("plan %q has no snapshot yet: run a backup first", planID)
 	}
-	rec := &RestoreTestRecord{Plan: planID, Repo: plan.Repo, SnapshotID: run.snapshot.Id, SnapshotTime: fmtTime(time.UnixMilli(run.snapshot.UnixTimeMs)), Time: fmtTime(time.Now()), Trigger: trigger}
+	rec = &RestoreTestRecord{Plan: planID, Repo: plan.Repo, SnapshotID: run.snapshot.Id, SnapshotTime: fmtTime(time.UnixMilli(run.snapshot.UnixTimeMs)), Time: fmtTime(time.Now()), Trigger: trigger}
+	lg.Done(fmt.Sprintf("snapshot %s from %s, repository %s", short(rec.SnapshotID), rec.SnapshotTime, plan.Repo))
 	finish := func(err error) (*RestoreTestRecord, error) {
+		rec.Steps = lg.end(rec.OK && err == nil, err)
 		if err != nil {
 			rec.OK, rec.Error = false, err.Error()
 		}
@@ -242,6 +381,7 @@ func (s *Service) RestoreTest(ctx context.Context, planID, trigger, actor string
 	}
 	// Pick sample files: walk the snapshot breadth-first, take files from
 	// different directories.
+	lg.Stagef("Choosing up to %d sample files from different folders of the snapshot", sampleFiles)
 	type cand struct {
 		path string
 		size int64
@@ -279,15 +419,18 @@ func (s *Service) RestoreTest(ctx context.Context, planID, trigger, actor string
 	if len(picked) == 0 {
 		return finish(errors.New("the snapshot contains no regular file to test with"))
 	}
+	lg.Done(fmt.Sprintf("%d %s, %s in total (looked into %d %s)", len(picked), plural(len(picked), "file", "files"), formatBytes(total), listings, plural(listings, "folder", "folders")))
+	lg.Stage("Creating a temporary folder for the restored files")
 	tmp, err := s.tmpDir("restoretest-")
 	if err != nil {
 		return finish(err)
 	}
-	defer os.RemoveAll(tmp)
+	lg.Done(tmp)
 	rec.OK = true
 	for i, c := range picked {
 		target := filepath.Join(tmp, fmt.Sprint(i))
 		rf := RestoredFile{Path: c.path, Size: c.size}
+		lg.Stagef("Restoring %s (%s) and checking its size", c.path, formatBytes(c.size))
 		if _, err := repo.Restore(ctx, run.snapshot.Id, c.path, target, nil); err != nil {
 			rf.Error = firstLine(err.Error())
 		} else if fi, err := os.Stat(filepath.Join(target, path.Base(c.path))); err != nil {
@@ -297,10 +440,17 @@ func (s *Service) RestoreTest(ctx context.Context, planID, trigger, actor string
 		} else {
 			rf.OK = true
 		}
-		if !rf.OK {
+		if rf.OK {
+			lg.Done("restored, size matches")
+		} else {
 			rec.OK = false
+			lg.Problem(rf.Error)
 		}
 		rec.Files = append(rec.Files, rf)
+	}
+	lg.Stage("Deleting the temporary folder")
+	if err := os.RemoveAll(tmp); err != nil {
+		lg.Problem(firstLine(err.Error()))
 	}
 	return finish(nil)
 }

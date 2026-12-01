@@ -62,7 +62,7 @@ func TestDumpAppSQLite(t *testing.T) {
 	if _, err := os.Stat(copyPath + "-wal"); err == nil {
 		t.Fatal("the copy has a WAL file")
 	}
-	if r := verifySQLite(context.Background(), d, copyPath); !r.OK {
+	if r := verifySQLite(context.Background(), d, copyPath, noProgress{}); !r.OK {
 		t.Fatalf("verify: %+v", r)
 	}
 	// A damaged copy fails the restore test.
@@ -70,7 +70,7 @@ func TestDumpAppSQLite(t *testing.T) {
 	b, _ := os.ReadFile(copyPath)
 	b[len(b)-10] ^= 0xff
 	_ = os.WriteFile(bad, b, 0o600)
-	if r := verifySQLite(context.Background(), d, bad); r.OK {
+	if r := verifySQLite(context.Background(), d, bad, noProgress{}); r.OK {
 		t.Fatal("damaged copy verified")
 	}
 

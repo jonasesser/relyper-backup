@@ -13,7 +13,6 @@ import (
 	"github.com/garethgeorge/backrest/internal/relyper/infra"
 	"github.com/garethgeorge/backrest/internal/relyper/mcpauth"
 	"github.com/garethgeorge/backrest/pkg/restic"
-	"go.uber.org/zap"
 )
 
 type DiscoverIn struct {
@@ -93,6 +92,10 @@ type VerificationsIn struct {
 type VerificationsOut struct {
 	Databases []infra.VerifyRecord      `json:"database_restore_tests,omitempty"`
 	Files     []infra.RestoreTestRecord `json:"file_restore_tests,omitempty"`
+	// relyper #93: the latest test since the server started, with its
+	// steps; running is true while it is going on.
+	LiveDatabase *infra.TestRun `json:"live_database_test,omitempty"`
+	LiveFiles    *infra.TestRun `json:"live_file_test,omitempty"`
 }
 
 type ReportOut struct {
@@ -132,7 +135,7 @@ func registerInfraTools(r *registrar) {
 			}
 			return &ReportOut{Markdown: md}, nil
 		})
-	addTool(r, read("get_verification_results", "Get verification results", "Returns the stored database restore tests of an app and/or file restore tests of a plan, newest first."),
+	addTool(r, read("get_verification_results", "Get verification results", "Returns the stored database restore tests of an app and/or file restore tests of a plan, newest first (the newest with its step log), and the latest test since the server started (live_database_test, live_file_test) with running=true while it is still going on."),
 		func(ctx context.Context, c caller, in VerificationsIn) (*VerificationsOut, error) {
 			if in.AppID == "" && in.PlanID == "" {
 				return nil, errors.New("give app_id or plan_id")
@@ -140,9 +143,17 @@ func registerInfraTools(r *registrar) {
 			out := &VerificationsOut{}
 			if in.AppID != "" {
 				out.Databases = inf.Verifications(in.AppID)
+				for i := 1; i < len(out.Databases); i++ {
+					out.Databases[i].Steps = nil
+				}
+				out.LiveDatabase = inf.LiveTest(infra.TestDatabase, in.AppID)
 			}
 			if in.PlanID != "" {
 				out.Files = inf.RestoreTests(in.PlanID)
+				for i := 1; i < len(out.Files); i++ {
+					out.Files[i].Steps = nil
+				}
+				out.LiveFiles = inf.LiveTest(infra.TestFiles, in.PlanID)
 			}
 			return out, nil
 		})
@@ -242,14 +253,9 @@ func registerInfraTools(r *registrar) {
 			if !discovery.ValidAppID(in.AppID) {
 				return nil, errors.New("invalid app_id")
 			}
-			actor := c.actor()
-			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Hour)
-				defer cancel()
-				if _, err := inf.VerifyApp(ctx, in.AppID, "manual", actor); err != nil {
-					zap.S().Warnw("database verification", "app", in.AppID, "error", err)
-				}
-			}()
+			if err := inf.StartVerifyApp(in.AppID, "manual", c.actor()); err != nil {
+				return nil, err
+			}
 			return &BackgroundOut{Message: "Database restore test started. Check get_verification_results with app_id in a minute or two."}, nil
 		})
 	addTool(r, run("run_restore_test", "Run restore test", "Starts a file restore test: a few sample files of the latest snapshot of the plan are restored into a temporary directory and checked. Runs in the background; read the result with get_verification_results."),
@@ -257,14 +263,9 @@ func registerInfraTools(r *registrar) {
 			if _, err := s.d.Orchestrator.GetPlan(in.PlanID); err != nil {
 				return nil, err
 			}
-			actor := c.actor()
-			go func() {
-				ctx, cancel := context.WithTimeout(context.Background(), 3*time.Hour)
-				defer cancel()
-				if _, err := inf.RestoreTest(ctx, in.PlanID, "manual", actor); err != nil {
-					zap.S().Warnw("restore test", "plan", in.PlanID, "error", err)
-				}
-			}()
+			if err := inf.StartRestoreTest(in.PlanID, "manual", c.actor()); err != nil {
+				return nil, err
+			}
 			return &BackgroundOut{Message: "Restore test started. Check get_verification_results with plan_id shortly."}, nil
 		})
 }

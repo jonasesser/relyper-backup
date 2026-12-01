@@ -174,6 +174,19 @@ func TestE2EInfra(t *testing.T) {
 	}
 	t.Logf("database test: %s", toJSON(db["results"]))
 	t.Logf("restore test: %s", toJSON(files["files"]))
+	// relyper #93: the step log is stored with the result and the latest
+	// run is visible.
+	t.Logf("database test steps: %s", toJSON(db["steps"]))
+	t.Logf("restore test steps: %s", toJSON(files["steps"]))
+	for _, k := range []string{"live_database_test", "live_file_test"} {
+		live, _ := res[k].(map[string]any)
+		if live == nil || live["running"] != false || live["ok"] != true || len(live["steps"].([]any)) < 4 {
+			t.Fatalf("%s: %s", k, toJSON(res[k]))
+		}
+	}
+	if !strings.Contains(toJSON(db["steps"]), "throwaway container") || !strings.Contains(toJSON(files["steps"]), "Deleting the temporary folder") {
+		t.Fatalf("steps: %s / %s", toJSON(db["steps"]), toJSON(files["steps"]))
+	}
 
 	// Tools under the concept's names.
 	ctrs := toJSON(mustCall(t, s, "list_docker_containers", nil))

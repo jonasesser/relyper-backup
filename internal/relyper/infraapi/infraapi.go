@@ -4,7 +4,6 @@
 package infraapi
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -15,7 +14,6 @@ import (
 	"github.com/garethgeorge/backrest/internal/auth"
 	"github.com/garethgeorge/backrest/internal/relyper/discovery"
 	"github.com/garethgeorge/backrest/internal/relyper/infra"
-	"go.uber.org/zap"
 )
 
 // Prefix of all routes.
@@ -124,6 +122,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"database_restore_tests": h.Infra.Verifications(q.Get("app")),
 			"file_restore_tests":     h.Infra.RestoreTests(q.Get("plan")),
+			// relyper #93: the latest (possibly running) test with its steps.
+			"live_database_test": h.Infra.LiveTest(infra.TestDatabase, q.Get("app")),
+			"live_file_test":     h.Infra.LiveTest(infra.TestFiles, q.Get("plan")),
 		})
 	case get && route == "settings":
 		st := h.Infra.Settings()
@@ -180,28 +181,20 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fail(w, http.StatusBadRequest, errors.New("invalid app"))
 			return
 		}
-		actor := user(r)
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Hour)
-			defer cancel()
-			if _, err := h.Infra.VerifyApp(ctx, b.App, "manual", actor); err != nil {
-				zap.S().Warnw("database verification", "app", b.App, "error", err)
-			}
-		}()
+		if err := h.Infra.StartVerifyApp(b.App, "manual", user(r)); err != nil {
+			fail(w, http.StatusConflict, err)
+			return
+		}
 		writeJSON(w, http.StatusAccepted, map[string]string{"message": "started"})
 	case !get && route == "restore-test":
 		if h.PlanExists != nil && !h.PlanExists(b.Plan) {
 			fail(w, http.StatusNotFound, errors.New("plan not found"))
 			return
 		}
-		actor := user(r)
-		go func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Hour)
-			defer cancel()
-			if _, err := h.Infra.RestoreTest(ctx, b.Plan, "manual", actor); err != nil {
-				zap.S().Warnw("restore test", "plan", b.Plan, "error", err)
-			}
-		}()
+		if err := h.Infra.StartRestoreTest(b.Plan, "manual", user(r)); err != nil {
+			fail(w, http.StatusConflict, err)
+			return
+		}
 		writeJSON(w, http.StatusAccepted, map[string]string{"message": "started"})
 	case !get && route == "notify-test":
 		n, failed := h.Infra.SendTestNotification()

@@ -220,16 +220,42 @@ export type PlanItem = {
 
 export type VerifyResult = {
   service: string;
+  database?: string;
   engine: string;
+  image?: string;
   ok: boolean;
   problems?: string[];
-  expected: Record<string, number>;
-  restored: Record<string, number>;
+  expected: Record<string, number> | null;
+  restored: Record<string, number> | null;
+  duration?: string;
+};
+
+// TestStep is one step of a restore test (relyper #93).
+export type TestStep = {
+  time: string;
+  text: string;
+  detail?: string;
+  state: "running" | "ok" | "failed";
+};
+
+// TestRun is the latest restore test since the server started, also while
+// it is running and when it failed before a result could be stored.
+export type TestRun = {
+  kind: "database" | "files";
+  target: string;
+  trigger: string;
+  started: string;
+  finished?: string;
+  running: boolean;
+  ok: boolean;
+  error?: string;
+  steps: TestStep[] | null;
 };
 
 export type VerifyRecord = {
   app: string;
   plan: string;
+  repo?: string;
   snapshot_id: string;
   snapshot_time: string;
   time: string;
@@ -237,21 +263,34 @@ export type VerifyRecord = {
   error?: string;
   results?: VerifyResult[];
   trigger: string;
+  steps?: TestStep[];
+};
+
+export type RestoredFile = {
+  path: string;
+  size: number;
+  ok: boolean;
+  error?: string;
 };
 
 export type RestoreTestRecord = {
   plan: string;
+  repo?: string;
   snapshot_id: string;
+  snapshot_time?: string;
   time: string;
   ok: boolean;
   error?: string;
-  files?: { path: string; size: number; ok: boolean; error?: string }[];
+  files?: RestoredFile[];
   trigger: string;
+  steps?: TestStep[];
 };
 
 export type Results = {
   database_restore_tests: VerifyRecord[] | null;
   file_restore_tests: RestoreTestRecord[] | null;
+  live_database_test?: TestRun | null;
+  live_file_test?: TestRun | null;
 };
 
 const url = (path: string) =>

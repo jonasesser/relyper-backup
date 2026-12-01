@@ -1,0 +1,448 @@
+// relyper: restore tests of an app on the Infrastructure page (#93). Shows
+// what a test does while it runs (step by step), the result per database
+// and per sample file, and that live data is never touched.
+import React, { useCallback, useEffect, useState } from "react";
+import { Badge, Box, Flex, Spinner, Stack, Text } from "@chakra-ui/react";
+import { Button } from "../../components/ui/button";
+import { alerts } from "../../components/common/Alerts";
+import {
+  infraApi,
+  RestoreTestRecord,
+  Results,
+  TestRun,
+  TestStep,
+  VerifyRecord,
+  VerifyResult,
+} from "./infraApi";
+import { formatBytes } from "./format";
+
+const time = (s?: string) => (s ? new Date(s).toLocaleTimeString() : "");
+const dateTime = (s?: string) => (s ? new Date(s).toLocaleString() : "");
+const ms = (s?: string) => (s ? new Date(s).getTime() : 0);
+
+const duration = (from?: string, to?: string) => {
+  const d = Math.max(0, Math.round((ms(to) - ms(from)) / 1000));
+  if (!from || !to) return "";
+  if (d < 60) return `${d} s`;
+  return `${Math.floor(d / 60)} min ${d % 60} s`;
+};
+
+const errMsg = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+// What one test block shows: the latest run while it runs (or when it
+// failed before a result was stored), otherwise the latest stored result.
+type View<R> = {
+  running: boolean;
+  ok: boolean;
+  started: string;
+  finished?: string;
+  error?: string;
+  steps: TestStep[];
+  trigger: string;
+  record?: R; // the stored result, when the view shows one
+};
+
+export const pickView = <R extends { time: string; ok: boolean }>(
+  live: TestRun | null | undefined,
+  record:
+    (R & { error?: string; steps?: TestStep[]; trigger: string }) | undefined,
+): View<R> | null => {
+  if (live && (live.running || !record || ms(live.started) > ms(record.time))) {
+    return {
+      running: live.running,
+      ok: live.ok,
+      started: live.started,
+      finished: live.finished,
+      error: live.error,
+      steps: live.steps || [],
+      trigger: live.trigger,
+    };
+  }
+  if (!record) return null;
+  const steps = record.steps || [];
+  return {
+    running: false,
+    ok: record.ok,
+    started: record.time,
+    finished: steps.length ? steps[steps.length - 1].time : undefined,
+    error: record.error,
+    steps,
+    trigger: record.trigger,
+    record,
+  };
+};
+
+const StepIcon = ({ state }: { state: TestStep["state"] }) => {
+  if (state === "running")
+    return <Spinner size="xs" color="blue.500" mt="3px" flexShrink={0} />;
+  return (
+    <Text
+      as="span"
+      w="12px"
+      flexShrink={0}
+      fontWeight="bold"
+      color={state === "ok" ? "green.500" : "red.500"}
+    >
+      {state === "ok" ? "✓" : "✗"}
+    </Text>
+  );
+};
+
+export const StepList = ({ steps }: { steps: TestStep[] }) => (
+  <Stack gap={1} fontSize="xs" data-testid="test-steps">
+    {steps.map((s, i) => (
+      <Flex key={i} gap={2} align="flex-start" data-state={s.state}>
+        <StepIcon state={s.state} />
+        <Box flex="1" minW={0}>
+          <Text wordBreak="break-word">
+            {s.text}
+            {s.state === "running" && "…"}
+          </Text>
+          {s.detail && (
+            <Text
+              color={s.state === "failed" ? "red.500" : "fg.muted"}
+              wordBreak="break-word"
+            >
+              {s.detail}
+            </Text>
+          )}
+        </Box>
+        <Text color="fg.muted" flexShrink={0}>
+          {time(s.time)}
+        </Text>
+      </Flex>
+    ))}
+  </Stack>
+);
+
+// The counts recorded at dump time are per database: tables (SQL engines,
+// SQLite), collections (MongoDB) or keys (Redis).
+const unit = (engine: string, n: number) => {
+  const [one, many] =
+    engine === "mongodb"
+      ? ["collection", "collections"]
+      : engine === "redis"
+        ? ["key", "keys"]
+        : ["table", "tables"];
+  return `${n.toLocaleString()} ${n === 1 ? one : many}`;
+};
+
+const DatabaseResult = ({ r }: { r: VerifyResult }) => {
+  const names = Object.keys(r.expected || {}).sort();
+  return (
+    <Box borderTopWidth="1px" pt={2} data-testid="db-result">
+      <Flex gap={2} align="center" wrap="wrap">
+        <Badge colorPalette={r.ok ? "green" : "red"}>
+          {r.ok ? "OK" : "Failed"}
+        </Badge>
+        <Text fontWeight="medium" wordBreak="break-word">
+          {r.service}
+          {r.database && r.database !== r.service ? ` / ${r.database}` : ""}
+        </Text>
+        <Text color="fg.muted">
+          {r.engine}
+          {r.duration ? ` · ${r.duration}` : ""}
+        </Text>
+      </Flex>
+      {(r.problems || []).map((p) => (
+        <Text key={p} color="red.500" wordBreak="break-word">
+          {p}
+        </Text>
+      ))}
+      {names.length > 0 && (
+        <Box maxH="240px" overflowY="auto" mt={1}>
+          <Text color="fg.muted">At backup time → after the restore:</Text>
+          {names.map((n) => {
+            const want = r.expected![n];
+            const got = r.restored?.[n];
+            return (
+              <Flex
+                key={n}
+                gap={2}
+                justify="space-between"
+                color={got === want ? undefined : "red.500"}
+                data-testid="db-count"
+              >
+                <Text wordBreak="break-all">{n}</Text>
+                <Text flexShrink={0}>
+                  {unit(r.engine, want)} →{" "}
+                  {got === undefined ? "missing" : unit(r.engine, got)}
+                </Text>
+              </Flex>
+            );
+          })}
+        </Box>
+      )}
+    </Box>
+  );
+};
+
+const FileResults = ({ files }: { files: RestoreTestRecord["files"] }) => (
+  <Stack gap={1} data-testid="file-results">
+    {(files || []).map((f) => (
+      <Flex key={f.path} gap={2} align="flex-start">
+        <StepIcon state={f.ok ? "ok" : "failed"} />
+        <Box flex="1" minW={0}>
+          <Text wordBreak="break-all">{f.path}</Text>
+          <Text color={f.ok ? "fg.muted" : "red.500"}>
+            {formatBytes(f.size)}
+            {f.ok ? " · restored, size matches" : ` · ${f.error}`}
+          </Text>
+        </Box>
+      </Flex>
+    ))}
+  </Stack>
+);
+
+const triggerLabel = (t: string) =>
+  t === "schedule" ? "scheduled" : t === "manual" ? "started manually" : t;
+
+const TestBlock = <R extends VerifyRecord | RestoreTestRecord>({
+  title,
+  view,
+  previous,
+  summary,
+  details,
+  busy,
+  onRun,
+  testId,
+}: {
+  title: string;
+  view: View<R> | null;
+  previous?: R;
+  summary?: string;
+  details?: React.ReactNode;
+  busy: boolean;
+  onRun: () => void;
+  testId: string;
+}) => {
+  const [open, setOpen] = useState<boolean | null>(null);
+  const running = !!view?.running;
+  // Steps are open while a test runs and after a failure, unless the user
+  // closed them.
+  const shown = open ?? (running || (!!view && !view.ok));
+  const current = view?.steps.filter((s) => s.state === "running").pop();
+  return (
+    <Box data-testid={testId} fontSize="sm">
+      <Flex gap={2} align="center" wrap="wrap">
+        <Text fontWeight="medium">{title}</Text>
+        {!view && <Text color="fg.muted">not run yet</Text>}
+        {view && running && (
+          <Badge colorPalette="blue" data-testid="test-running">
+            <Spinner size="xs" /> running
+          </Badge>
+        )}
+        {view && !running && (
+          <Badge colorPalette={view.ok ? "green" : "red"}>
+            {view.ok ? "OK" : "Failed"}
+          </Badge>
+        )}
+        {view && (
+          <Text color="fg.muted" fontSize="xs">
+            {running
+              ? `since ${time(view.started)}`
+              : `${dateTime(view.started)}${
+                  view.finished
+                    ? `, took ${duration(view.started, view.finished)}`
+                    : ""
+                }`}
+            {` · ${triggerLabel(view.trigger)}`}
+          </Text>
+        )}
+      </Flex>
+      {running && current && (
+        <Text fontSize="xs" color="blue.600" mt={1} wordBreak="break-word">
+          Now: {current.text}…
+        </Text>
+      )}
+      {view && !running && summary && (
+        <Text fontSize="xs" mt={1} wordBreak="break-word">
+          {summary}
+        </Text>
+      )}
+      {view && !running && view.error && (
+        <Text
+          fontSize="xs"
+          color="red.500"
+          mt={1}
+          wordBreak="break-word"
+          data-testid="test-error"
+        >
+          {view.error}
+        </Text>
+      )}
+      {running && previous && (
+        <Text fontSize="xs" color="fg.muted" mt={1}>
+          Previous result: {previous.ok ? "OK" : "failed"},{" "}
+          {dateTime(previous.time)}
+        </Text>
+      )}
+      <Flex gap={2} mt={2} wrap="wrap">
+        <Button
+          size="sm"
+          variant="outline"
+          loading={busy}
+          disabled={running}
+          onClick={onRun}
+          data-testid={`${testId}-run`}
+        >
+          {running ? "Test running…" : view ? "Run again" : "Run test"}
+        </Button>
+        {view && view.steps.length + (details ? 1 : 0) > 0 && (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setOpen(!shown)}
+            data-testid={`${testId}-details`}
+          >
+            {shown ? "Hide details" : "Show details"}
+          </Button>
+        )}
+      </Flex>
+      {view && shown && (
+        <Stack
+          gap={3}
+          mt={2}
+          p={3}
+          borderWidth="1px"
+          borderRadius="md"
+          fontSize="xs"
+        >
+          {view.steps.length > 0 ? (
+            <StepList steps={view.steps} />
+          ) : (
+            <Text color="fg.muted">
+              No step log (this result is from before step logs were kept).
+            </Text>
+          )}
+          {!running && details}
+        </Stack>
+      )}
+    </Box>
+  );
+};
+
+const dbSummary = (r: VerifyRecord) => {
+  const list = r.results || [];
+  const ok = list.filter((x) => x.ok).length;
+  const head = `Snapshot ${r.snapshot_id.slice(0, 8)} from ${dateTime(
+    r.snapshot_time,
+  )}`;
+  if (!list.length) return head;
+  return `${head}: ${ok} of ${list.length} ${
+    list.length === 1 ? "database" : "databases"
+  } restored and matching.`;
+};
+
+const fileSummary = (r: RestoreTestRecord) => {
+  const list = r.files || [];
+  const ok = list.filter((x) => x.ok).length;
+  const head = `Snapshot ${r.snapshot_id.slice(0, 8)}${
+    r.snapshot_time ? ` from ${dateTime(r.snapshot_time)}` : ""
+  }`;
+  if (!list.length) return head;
+  return `${head}: ${ok} of ${list.length} sample files restored with the right size.`;
+};
+
+export const RestoreTests = ({
+  app,
+  database,
+  plan,
+}: {
+  app: string;
+  database?: boolean; // the app has an app plan with database dumps
+  plan?: string; // plan for the file restore test
+}) => {
+  const [res, setRes] = useState<Results | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const load = useCallback(() => {
+    infraApi
+      .results(app, plan || "")
+      .then(setRes)
+      .catch(() => setRes(null));
+  }, [app, plan]);
+  const running =
+    !!res?.live_database_test?.running || !!res?.live_file_test?.running;
+  useEffect(() => {
+    load();
+    // Faster while a test runs, so each step shows up as it happens.
+    const t = setInterval(load, running ? 1500 : 5000);
+    return () => clearInterval(t);
+  }, [load, running]);
+
+  const start = async (kind: string, fn: () => Promise<unknown>) => {
+    setBusy(kind);
+    try {
+      await fn();
+      load();
+    } catch (e) {
+      alerts.error(errMsg(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  if (!database && !plan) return null;
+  const dbRec = res?.database_restore_tests?.[0];
+  const fileRec = res?.file_restore_tests?.[0];
+  const dbView = pickView<VerifyRecord>(res?.live_database_test, dbRec);
+  const fileView = pickView<RestoreTestRecord>(res?.live_file_test, fileRec);
+  return (
+    <Stack
+      gap={3}
+      p={3}
+      borderWidth="1px"
+      borderRadius="md"
+      data-testid="restore-tests"
+    >
+      <Box>
+        <Text fontWeight="medium" fontSize="sm">
+          Restore tests
+        </Text>
+        <Text fontSize="xs" color="fg.muted" data-testid="restore-tests-info">
+          A restore test never touches your running apps or their live data.
+          {database &&
+            " The database test loads the dumps from the newest snapshot into a throwaway container (same image, no network), checks that every database has the same tables as at backup time and deletes the container."}
+          {plan &&
+            " The file test restores a few sample files into a temporary folder, checks their sizes and deletes the folder."}
+        </Text>
+      </Box>
+      {database && (
+        <TestBlock<VerifyRecord>
+          title="Database restore test"
+          testId="db-test"
+          view={dbView}
+          previous={dbView?.running ? dbRec : undefined}
+          summary={dbView?.record ? dbSummary(dbView.record) : undefined}
+          details={
+            dbView?.record?.results?.length ? (
+              <Stack gap={2}>
+                {dbView.record.results.map((r, i) => (
+                  <DatabaseResult key={i} r={r} />
+                ))}
+              </Stack>
+            ) : undefined
+          }
+          busy={busy === "db"}
+          onRun={() => start("db", () => infraApi.verify(app))}
+        />
+      )}
+      {plan && (
+        <TestBlock<RestoreTestRecord>
+          title={`File restore test (plan ${plan})`}
+          testId="file-test"
+          view={fileView}
+          previous={fileView?.running ? fileRec : undefined}
+          summary={fileView?.record ? fileSummary(fileView.record) : undefined}
+          details={
+            fileView?.record?.files?.length ? (
+              <FileResults files={fileView.record.files} />
+            ) : undefined
+          }
+          busy={busy === "file"}
+          onRun={() => start("file", () => infraApi.restoreTest(plan))}
+        />
+      )}
+    </Stack>
+  );
+};

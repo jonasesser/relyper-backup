@@ -122,7 +122,8 @@ type Service struct {
 	mu       sync.Mutex
 	inv      *discovery.Inventory
 	invAt    time.Time
-	busy     map[string]bool // app or plan IDs with a running verification
+	busy     map[string]bool     // app or plan IDs with a running verification
+	runs     map[string]*TestRun // latest restore test per kind and target
 	lastNote map[string]time.Time
 	notified map[string]string // app ID -> coverage state last notified
 	storage  map[string]StorageInfo
@@ -135,7 +136,7 @@ func New(d Deps, s Settings) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
-	svc := &Service{d: d, s: s, store: st, busy: map[string]bool{}, lastNote: map[string]time.Time{}, notified: map[string]string{}, storage: map[string]StorageInfo{}}
+	svc := &Service{d: d, s: s, store: st, busy: map[string]bool{}, runs: map[string]*TestRun{}, lastNote: map[string]time.Time{}, notified: map[string]string{}, storage: map[string]StorageInfo{}}
 	if c, err := docker.New(s.DockerEndpoint); err == nil {
 		svc.docker = c
 	} else {

@@ -197,21 +197,27 @@ func dumpSQLite(ctx context.Context, db SQLiteDB, label, dir string, log io.Writ
 
 // verifySQLite checks a copy restored from a snapshot: checksum, SQLite's
 // integrity check and the table count recorded at dump time.
-func verifySQLite(ctx context.Context, d Dump, path string) *VerifyResult {
+func verifySQLite(ctx context.Context, d Dump, path string, p Progress) *VerifyResult {
 	start := time.Now()
-	r := &VerifyResult{Service: d.Service, Engine: d.Engine, Image: d.Image, Expected: d.Stats, Restored: map[string]int64{}}
+	r := &VerifyResult{Service: d.Service, Database: d.Database, Engine: d.Engine, Image: d.Image, Expected: d.Stats, Restored: map[string]int64{}}
 	if d.SHA256 != "" {
+		p.Stage("Checking the checksum of the copy against the manifest")
 		if sum, err := fileSHA256(path); err != nil || sum != d.SHA256 {
 			r.Problems = append(r.Problems, "checksum of the copy does not match the manifest")
+			p.Problem("checksum does not match")
 		}
 	}
 	if len(r.Problems) == 0 {
+		p.Stage("Opening the SQLite copy in a temporary folder, checking its integrity and counting rows")
 		n, err := checkSQLite(ctx, path)
 		if err != nil {
 			r.Problems = append(r.Problems, firstLine(err.Error()))
 		} else {
 			r.Restored[d.Database] = n
 			r.Problems = append(r.Problems, compareStats(d.Stats, r.Restored)...)
+		}
+		if len(r.Problems) > 0 {
+			p.Problem(strings.Join(r.Problems, "; "))
 		}
 	}
 	r.OK = len(r.Problems) == 0

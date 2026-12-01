@@ -126,7 +126,7 @@ func TestDumpAndVerify(t *testing.T) {
 	}
 
 	for _, d := range m.Dumps {
-		r, err := Verify(ctx, c, d, filepath.Join(dir, d.File), &log)
+		r, err := Verify(ctx, c, d, filepath.Join(dir, d.File), LogProgress(&log))
 		if err != nil {
 			t.Fatalf("verify %s: %v\n%s", d.Service, err, log.String())
 		}
@@ -276,7 +276,7 @@ func TestDumpAndVerifyMySQLMongo(t *testing.T) {
 		if (d.Engine == discovery.EngineMySQL && d.Stats["inventory"] != 2) || (d.Engine == discovery.EngineMongo && d.Stats["app"] != 2) {
 			t.Fatalf("unexpected stats for %s: %v", d.Service, d.Stats)
 		}
-		r, err := Verify(ctx, c, d, filepath.Join(Dir(base, app.ID), d.File), &log)
+		r, err := Verify(ctx, c, d, filepath.Join(Dir(base, app.ID), d.File), LogProgress(&log))
 		if err != nil || !r.OK {
 			t.Fatalf("verify %s: %v %+v\n%s", d.Service, err, r, log.String())
 		}

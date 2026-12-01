@@ -31,13 +31,13 @@ import {
   DataItem,
   CoverageReport,
   ReadinessReport,
-  Results,
   ServiceInfo,
   infraApi,
 } from "./infraApi";
 import { useLocation } from "react-router";
 import { SetupWizard } from "./SetupWizard";
 import { RecoveryPanel } from "./RecoveryPanel";
+import { RestoreTests } from "./RestoreTests";
 import { AddRepoLink } from "./AddRepoLink";
 import { Markdown } from "./Markdown";
 import { StorageUsage } from "./StorageUsage";
@@ -459,71 +459,6 @@ const CreatePlanForm = ({
   );
 };
 
-const TestResults = ({ app }: { app: AppCoverage }) => {
-  const [res, setRes] = useState<Results | null>(null);
-  const plan = (app.plans || [])[0] || "";
-  const load = useCallback(() => {
-    infraApi
-      .results(app.app, plan)
-      .then(setRes)
-      .catch(() => setRes(null));
-  }, [app.app, plan]);
-  useEffect(() => {
-    load();
-    const t = setInterval(load, 5000);
-    return () => clearInterval(t);
-  }, [load]);
-  const db = res?.database_restore_tests?.[0];
-  const ft = res?.file_restore_tests?.[0];
-  return (
-    <Stack gap={1} fontSize="sm">
-      <Flex gap={2} align="center" wrap="wrap">
-        <Text>Database restore test:</Text>
-        {db ? (
-          <>
-            <StateBadge state={db.ok ? "ok" : "failed"} />
-            <Text color="fg.muted">
-              {fmt(db.time)}, snapshot {db.snapshot_id.slice(0, 8)}
-            </Text>
-          </>
-        ) : (
-          <Text color="fg.muted">none yet</Text>
-        )}
-      </Flex>
-      {db && !db.ok && (
-        <Text color="red.500" fontSize="xs" wordBreak="break-word">
-          {db.error ||
-            (db.results || [])
-              .flatMap((r) =>
-                (r.problems || []).map((p) => r.service + ": " + p),
-              )
-              .join("; ")}
-        </Text>
-      )}
-      {plan && (
-        <Flex gap={2} align="center" wrap="wrap">
-          <Text>File restore test ({plan}):</Text>
-          {ft ? (
-            <>
-              <StateBadge state={ft.ok ? "ok" : "failed"} />
-              <Text color="fg.muted">
-                {fmt(ft.time)}, {(ft.files || []).length} files
-              </Text>
-            </>
-          ) : (
-            <Text color="fg.muted">none yet</Text>
-          )}
-        </Flex>
-      )}
-      {ft && !ft.ok && (
-        <Text color="red.500" fontSize="xs">
-          {ft.error}
-        </Text>
-      )}
-    </Stack>
-  );
-};
-
 // appDescription is the line under an app's name: its ID and type, and for
 // an Easypanel service the Easypanel project it belongs to.
 export const appDescription = (app: AppCoverage) => {
@@ -891,7 +826,7 @@ const AppCard = ({
             )}
           </Box>
         )}
-        {(hasAppPlan || plan) && <TestResults app={app} />}
+        <RestoreTests app={app.app} database={hasAppPlan} plan={plan} />
         <Flex gap={2} wrap="wrap">
           {services.length > 0 && (
             <Button
@@ -939,23 +874,6 @@ const AppCard = ({
               Test dump now
             </Button>
           )}
-          {hasAppPlan && (
-            <Button
-              size="sm"
-              variant="outline"
-              loading={busy === "verify"}
-              onClick={() =>
-                act(
-                  "verify",
-                  () => infraApi.verify(app.app),
-                  "Database restore test started",
-                )
-              }
-              data-testid="verify-db"
-            >
-              Test database restore
-            </Button>
-          )}
           {!isGroup &&
             (app.skipped || app.protection !== "fully_protected") && (
               <Button
@@ -976,22 +894,6 @@ const AppCard = ({
               data-testid="recovery-toggle"
             >
               {showRecovery ? "Hide restore" : "Restore…"}
-            </Button>
-          )}
-          {plan && (
-            <Button
-              size="sm"
-              variant="outline"
-              loading={busy === "restore"}
-              onClick={() =>
-                act(
-                  "restore",
-                  () => infraApi.restoreTest(plan),
-                  "Restore test started",
-                )
-              }
-            >
-              Test file restore
             </Button>
           )}
         </Flex>

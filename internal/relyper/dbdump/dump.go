@@ -389,6 +389,7 @@ func (l *limitedBuffer) Write(p []byte) (int, error) {
 // container.
 type VerifyResult struct {
 	Service  string           `json:"service"`
+	Database string           `json:"database,omitempty"`
 	Engine   string           `json:"engine"`
 	Image    string           `json:"image"`
 	OK       bool             `json:"ok"`
@@ -398,59 +399,85 @@ type VerifyResult struct {
 	Duration string           `json:"duration"`
 }
 
+// Progress receives the stages of a verification so they can be shown
+// while it runs. Stage starts a new stage (the previous one finished fine);
+// Problem marks the current stage as failed.
+type Progress interface {
+	Stage(text string)
+	Problem(text string)
+}
+
+type noProgress struct{}
+
+func (noProgress) Stage(string)   {}
+func (noProgress) Problem(string) {}
+
+// LogProgress writes the stages of a verification as lines to w.
+func LogProgress(w io.Writer) Progress { return logProgress{w} }
+
+type logProgress struct{ w io.Writer }
+
+func (l logProgress) Stage(text string)   { fmt.Fprintln(l.w, text) }
+func (l logProgress) Problem(text string) { fmt.Fprintln(l.w, "  problem: "+text) }
+
 // Verify restores a dump file into an isolated container (same image, no
 // network, label relyper.verify=true), compares the content with the counts
 // recorded at dump time and removes the container.
-func Verify(ctx context.Context, c *docker.Client, d Dump, dumpPath string, log io.Writer) (*VerifyResult, error) {
-	if log == nil {
-		log = io.Discard
+func Verify(ctx context.Context, c *docker.Client, d Dump, dumpPath string, p Progress) (*VerifyResult, error) {
+	if p == nil {
+		p = noProgress{}
 	}
 	if d.Engine == discovery.EngineSQLite {
-		return verifySQLite(ctx, d, dumpPath), nil
+		return verifySQLite(ctx, d, dumpPath, p), nil
 	}
 	e, ok := engines[d.Engine]
 	if !ok {
 		return nil, fmt.Errorf("no verification support for %s", d.Engine)
 	}
 	start := time.Now()
-	r := &VerifyResult{Service: d.Service, Engine: d.Engine, Image: d.Image, Expected: d.Stats}
+	r := &VerifyResult{Service: d.Service, Database: d.Database, Engine: d.Engine, Image: d.Image, Expected: d.Stats}
 	fi, err := os.Stat(dumpPath)
 	if err != nil {
 		return nil, err
 	}
 	size := fi.Size()
 	if d.SHA256 != "" {
+		p.Stage("Checking the checksum of the dump against the manifest")
 		sum, err := fileSHA256(dumpPath)
 		if err != nil {
 			return nil, err
 		}
 		if sum != d.SHA256 {
 			r.Problems = append(r.Problems, "checksum of the dump does not match the manifest")
+			p.Problem("checksum does not match")
 			r.Duration = time.Since(start).Round(time.Millisecond).String()
 			return r, nil
 		}
 	}
 	pw := randomHex(VerifyPasswordLen / 2)
 	name := "relyper-verify-" + randomHex(6)
+	p.Stage(fmt.Sprintf("Creating throwaway container %s from image %s (no network)", name, d.Image))
 	id, err := c.CreateVerifyContainer(ctx, name, docker.ContainerConfig{Image: d.Image, Env: e.verifyEnv(pw, d.User)})
 	if err != nil {
 		return nil, fmt.Errorf("creating verification container from %s: %w", d.Image, err)
 	}
 	defer func() {
+		p.Stage("Removing the throwaway container " + name)
 		rmCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		if err := c.RemoveVerifyContainer(rmCtx, id); err != nil {
-			fmt.Fprintf(log, "removing %s failed: %v\n", name, err)
+			p.Problem("removing failed: " + firstLine(err.Error()))
 		}
 	}()
-	fmt.Fprintf(log, "verification container %s from %s\n", name, d.Image)
 	restoreName := "dump." + e.ext
 	if e.restoreBeforeStart != "" {
 		restoreName = "dump.rdb"
+		p.Stage("Copying the dump into the container")
 		if err := c.PutArchive(ctx, id, e.restoreBeforeStart, tarOf(restoreName, dumpPath, size)); err != nil {
 			return nil, fmt.Errorf("copying the dump: %w", err)
 		}
 	}
+	p.Stage("Starting the container and waiting until the database is ready")
 	if err := c.StartContainer(ctx, id); err != nil {
 		return nil, fmt.Errorf("starting verification container: %w", err)
 	}
@@ -458,29 +485,38 @@ func Verify(ctx context.Context, c *docker.Client, d Dump, dumpPath string, log 
 		return nil, err
 	}
 	if e.restoreBeforeStart == "" {
+		p.Stage("Copying the dump into the container")
 		if _, err := runCapture(ctx, c, id, prepareRestoreDir); err != nil {
 			return nil, err
 		}
 		if err := c.PutArchive(ctx, id, restoreDir, tarOf(restoreName, dumpPath, size)); err != nil {
 			return nil, fmt.Errorf("copying the dump: %w", err)
 		}
+		p.Stage("Restoring the dump into the throwaway database")
 		script, env := e.restore, verifyExecEnv(d.Engine, pw)
 		if d.Database != "" && e.restoreDB != "" {
 			script, env = e.restoreDB, append(env, DatabaseEnv+"="+d.Database)
 		}
 		if out, err := runCaptureEnv(ctx, c, id, script, env); err != nil {
-			r.Problems = append(r.Problems, "restore failed: "+firstLine(err.Error()+" "+out))
+			msg := "restore failed: " + firstLine(err.Error()+" "+out)
+			r.Problems = append(r.Problems, msg)
+			p.Problem(msg)
 		}
 	}
+	p.Stage("Counting tables and rows in the restored database and comparing them with the dump")
 	stats, err := runCaptureEnv(ctx, c, id, e.stats, verifyExecEnv(d.Engine, pw))
+	var problems []string
 	if err != nil {
-		r.Problems = append(r.Problems, "reading restored content failed: "+firstLine(err.Error()))
+		problems = append(problems, "reading restored content failed: "+firstLine(err.Error()))
 	}
 	r.Restored = parseStats(stats)
-	r.Problems = append(r.Problems, compareStats(d.Stats, r.Restored)...)
+	problems = append(problems, compareStats(d.Stats, r.Restored)...)
+	if len(problems) > 0 {
+		p.Problem(strings.Join(problems, "; "))
+	}
+	r.Problems = append(r.Problems, problems...)
 	r.OK = len(r.Problems) == 0
 	r.Duration = time.Since(start).Round(time.Millisecond).String()
-	fmt.Fprintf(log, "verification of %s: ok=%v %v\n", d.Service, r.OK, r.Problems)
 	return r, nil
 }
 
