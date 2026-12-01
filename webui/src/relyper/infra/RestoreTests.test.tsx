@@ -201,7 +201,7 @@ describe("RestoreTests", () => {
     expect(within(block).getByTestId("file-results")).toHaveTextContent(
       "restored size 98, expected 99",
     );
-    expect(block).toHaveTextContent("scheduled");
+    expect(block).toHaveTextContent("automatic");
   });
 });
 
@@ -234,6 +234,36 @@ describe("RestoreTests with several plans", () => {
     fireEvent.click(screen.getByTestId("file-test-app-system-easypanel-run"));
     await vi.waitFor(() =>
       expect(calls.some((c) => c.includes("restore-test"))).toBe(true),
+    );
+  });
+
+  it("shows a pass after a retry as a warning and the next automatic test", async () => {
+    const results = {
+      database_restore_tests: [
+        {
+          ...dbRecord,
+          warnings: [
+            "db: reading the dump from the storage failed 1 time and worked on try 2",
+          ],
+        },
+      ],
+      file_restore_tests: null,
+      next_database_test: { at: "2099-01-01T00:00:00Z", after_backup: true },
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(json(results))),
+    );
+    renderWithProviders(<RestoreTests app="compose:shop" database />);
+    const card = await screen.findByTestId("db-test");
+    expect(await within(card).findByTestId("test-warning")).toHaveTextContent(
+      "OK after retry",
+    );
+    expect(within(card).getByTestId("test-warnings")).toHaveTextContent(
+      "worked on try 2",
+    );
+    expect(within(card).getByTestId("test-next")).toHaveTextContent(
+      "after the next backup",
     );
   });
 });

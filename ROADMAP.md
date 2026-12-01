@@ -83,7 +83,7 @@ Details: `MCP.md`.
 
 | Item | Status | Notes |
 |---|---|---|
-| Automated restore tests | done | #21 – database restore weekly (`RELYPER_VERIFY_INTERVAL_DAYS`), file restore test of sample files |
+| Automated restore tests | done | #21, #99 – database restore of every new snapshot (at least every `RELYPER_VERIFY_INTERVAL_DAYS`), file restore test of sample files, overview of all tests |
 | Recovery readiness | done | #21 – per app: coverage, database test, file test, repository check, off-site copy |
 | Recovery report / runbook | done | #21 – Markdown, no passwords; restore commands for the plain restic CLI |
 | Notifications on problems | done | #21 – shoutrrr URLs (`RELYPER_NOTIFY_URLS`) |

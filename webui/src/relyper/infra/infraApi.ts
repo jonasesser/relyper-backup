@@ -264,6 +264,7 @@ export type VerifyRecord = {
   results?: VerifyResult[];
   trigger: string;
   steps?: TestStep[];
+  warnings?: string[];
   snapshots?: {
     plan: string;
     repo: string;
@@ -290,6 +291,42 @@ export type RestoreTestRecord = {
   files?: RestoredFile[];
   trigger: string;
   steps?: TestStep[];
+  warnings?: string[];
+};
+
+// NextTest: when the next automatic restore test runs. at is the earliest
+// time (in the past: within the next hour); with after_backup the test
+// waits for a new snapshot and at is when it runs anyway (relyper #99).
+export type NextTest = {
+  at: string;
+  after_backup?: boolean;
+};
+
+export type TestSummary = {
+  time: string;
+  ok: boolean;
+  error?: string;
+  warnings?: string[];
+  summary: string;
+  snapshot_time?: string;
+  trigger: string;
+};
+
+export type TestOverviewRow = {
+  kind: "database" | "files";
+  target: string;
+  name: string;
+  apps: { id: string; name: string }[];
+  running: boolean;
+  last?: TestSummary;
+  history: TestSummary[];
+  next?: NextTest;
+};
+
+export type TestOverview = {
+  interval_days: number;
+  retest_hours: number;
+  tests: TestOverviewRow[];
 };
 
 export type Results = {
@@ -297,6 +334,8 @@ export type Results = {
   file_restore_tests: RestoreTestRecord[] | null;
   live_database_test?: TestRun | null;
   live_file_test?: TestRun | null;
+  next_database_test?: NextTest | null;
+  next_file_test?: NextTest | null;
 };
 
 const url = (path: string) =>
@@ -544,6 +583,7 @@ export const infraApi = {
     call<Results>(
       `results?app=${encodeURIComponent(app)}&plan=${encodeURIComponent(plan)}`,
     ),
+  restoreTests: () => call<TestOverview>("restore-tests"),
   propose: (app: string) => call<AppPlan>("plan/propose", { app }),
   createPlan: (app: string, repo: string, planId: string, paths?: string[]) =>
     call<AppPlan>("plan/create", { app, repo, plan_id: planId, paths }),

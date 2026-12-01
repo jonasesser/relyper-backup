@@ -32,6 +32,9 @@ type VerifyRecord struct {
 	Results      []dbdump.VerifyResult `json:"results,omitempty"`
 	Trigger      string                `json:"trigger"` // manual, schedule
 	Steps        []TestStep            `json:"steps,omitempty"`
+	// Warnings are problems the test got past, e.g. a read from the
+	// storage that only worked on a later try (relyper #99).
+	Warnings []string `json:"warnings,omitempty"`
 	// Snapshots are all snapshots the test used (app plan and database
 	// plans); Plan and SnapshotID name the first.
 	Snapshots []VerifySnapshot `json:"snapshots,omitempty"`
@@ -49,6 +52,7 @@ type RestoreTestRecord struct {
 	Files        []RestoredFile `json:"files,omitempty"`
 	Trigger      string         `json:"trigger"`
 	Steps        []TestStep     `json:"steps,omitempty"`
+	Warnings     []string       `json:"warnings,omitempty"` // relyper #99
 }
 
 // RestoredFile is one sample file of a restore test.
@@ -310,7 +314,8 @@ func (s *Service) verifySource(ctx context.Context, lg *testLog, rec *VerifyReco
 		// not exist" for a pack that is there (seen with dumps of 50 MB and
 		// more; the same download worked minutes later). Try up to three
 		// times with a pause before calling the dump unreadable.
-		var err error
+		var err, lastErr error
+		failedTries := 0
 		for attempt := 1; attempt <= downloadAttempts; attempt++ {
 			var f *os.File
 			f, err = os.OpenFile(local, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
@@ -328,12 +333,16 @@ func (s *Service) verifySource(ctx context.Context, lg *testLog, rec *VerifyReco
 			if err == nil || ctx.Err() != nil || attempt == downloadAttempts {
 				break
 			}
+			failedTries, lastErr = failedTries+1, err
 			lg.Problem(resticError(err))
 			select {
 			case <-ctx.Done():
 			case <-time.After(downloadPause):
 			}
 			lg.Stagef("%s: downloading the dump again (try %d of %d)", name, attempt+1, downloadAttempts)
+		}
+		if err == nil && failedTries > 0 {
+			rec.Warnings = append(rec.Warnings, fmt.Sprintf("%s: reading the dump from the storage failed %d %s and worked on try %d; the storage answers unreliably (%s)", name, failedTries, plural(failedTries, "time", "times"), failedTries+1, clip(firstLine(resticError(lastErr)), 240)))
 		}
 		if err != nil {
 			msg := "reading the dump from the snapshot failed: " + resticError(err)
@@ -446,7 +455,19 @@ func verifySummary(r *VerifyRecord) string {
 	if len(problems) > 0 {
 		msg += "; " + fmt.Sprint(problems)
 	}
+	if len(r.Warnings) > 0 {
+		msg += "; warning: " + strings.Join(r.Warnings, "; ")
+	}
 	return msg
+}
+
+// clip shortens s to at most n bytes, keeping its end (where restic puts
+// the reason).
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return "…" + s[len(s)-n:]
 }
 
 func short(id string) string {

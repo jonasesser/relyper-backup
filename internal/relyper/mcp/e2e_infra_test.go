@@ -36,7 +36,9 @@ func TestE2EInfra(t *testing.T) {
 		t.Skip("needs RELYPER_E2E_DBDUMP_BIN and a docker daemon")
 	}
 	t.Setenv("RELYPER_DUMP_COMMAND", dump)
-	t.Setenv("RELYPER_VERIFY_INTERVAL_DAYS", "0")
+	// The first automatic round starts 5 minutes after the server; the
+	// test is done by then, but sees when the next tests are due.
+	t.Setenv("RELYPER_VERIFY_INTERVAL_DAYS", "7")
 
 	uploads := filepath.Join(t.TempDir(), "uploads")
 	os.MkdirAll(filepath.Join(uploads, "2026"), 0o755)
@@ -186,6 +188,25 @@ func TestE2EInfra(t *testing.T) {
 	}
 	if !strings.Contains(toJSON(db["steps"]), "throwaway container") || !strings.Contains(toJSON(files["steps"]), "Deleting the temporary folder") {
 		t.Fatalf("steps: %s / %s", toJSON(db["steps"]), toJSON(files["steps"]))
+	}
+
+	// relyper #99: the next automatic test, and the overview of all tests.
+	if next, _ := res["next_database_test"].(map[string]any); next == nil || next["after_backup"] != true {
+		t.Fatalf("next database test: %s", toJSON(res["next_database_test"]))
+	}
+	if next, _ := res["next_file_test"].(map[string]any); next == nil || next["at"] == "" {
+		t.Fatalf("next file test: %s", toJSON(res["next_file_test"]))
+	}
+	ov := mustCall(t, s, "list_restore_tests", nil)
+	var kinds []string
+	for _, x := range ov["tests"].([]any) {
+		row := x.(map[string]any)
+		if last, _ := row["last"].(map[string]any); last != nil && last["ok"] == true {
+			kinds = append(kinds, row["kind"].(string)+":"+row["target"].(string))
+		}
+	}
+	if j := strings.Join(kinds, ","); !strings.Contains(j, "database:compose:e2eshop") || !strings.Contains(j, "files:"+planID) {
+		t.Fatalf("overview: %s", toJSON(ov))
 	}
 
 	// Tools under the concept's names.

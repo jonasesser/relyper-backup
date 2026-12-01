@@ -121,7 +121,7 @@ configurations and documentation keep working.
 | `RELYPER_DUMP_DIR` | `<data>/relyper/dumps` | Where database dumps are written before the backup. |
 | `RELYPER_RESTORE_DIR` | `/restore` if mounted, else `<data>/relyper/restore` | Where the guided app restore (Infrastructure → Restore…) stages data. Mount it writable; never point it at production data. |
 | `RELYPER_COVERAGE_MAX_AGE_HOURS` | `48` | A snapshot older than this counts as stale. |
-| `RELYPER_VERIFY_INTERVAL_DAYS` | `7` | Automatic database and file restore tests; `0` turns them off. |
+| `RELYPER_VERIFY_INTERVAL_DAYS` | `7` | Automatic restore tests: file tests every that many days, database tests for every new snapshot and at least that often; `0` turns them off. |
 | `RELYPER_NOTIFY_URLS` | unset | Notification targets as [shoutrrr URLs](https://shoutrrr.nickfedor.com/), separated by spaces. |
 | `RELYPER_NOTIFY_SUCCESS` | `false` | Also notify about successful backups. |
 | `RELYPER_LOW_STORAGE_PERCENT` | `10` | Notify when the backup storage has less free space (0 = off). |
@@ -388,7 +388,14 @@ Read-only binds that contain the data of other apps (such as
 are source mounts: they are never part of a plan of the app that mounts
 them, also when Relyper Backup cannot recognize its own container.
 
-Restore tests run weekly (`RELYPER_VERIFY_INTERVAL_DAYS`) and on demand. A
+Restore tests run automatically and on demand. A database restore test runs
+for every new snapshot with dumps of an app (at most once in 20 hours, so
+normally after every daily backup), and at the latest every
+`RELYPER_VERIFY_INTERVAL_DAYS`. A file restore test of sample files runs
+every `RELYPER_VERIFY_INTERVAL_DAYS` per plan. A failed test of either kind
+is repeated after 20 hours. A read from the storage that only works on a
+later try passes with a warning, so unreliable storage stays visible. The
+"Restore tests" tab of the Infrastructure page lists all tests. A
 database restore test starts a container from the database's own image
 without network, labelled `relyper.verify=true`, restores the dump from the
 snapshot, compares the counts and removes the container again; the image

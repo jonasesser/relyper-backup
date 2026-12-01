@@ -125,7 +125,13 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			// relyper #93: the latest (possibly running) test with its steps.
 			"live_database_test": h.Infra.LiveTest(infra.TestDatabase, q.Get("app")),
 			"live_file_test":     h.Infra.LiveTest(infra.TestFiles, q.Get("plan")),
+			// relyper #99: when the next automatic test runs.
+			"next_database_test": h.Infra.NextDatabaseTest(ctx, q.Get("app")),
+			"next_file_test":     h.Infra.NextFileTest(q.Get("plan")),
 		})
+	case get && route == "restore-tests":
+		o, err := h.Infra.RestoreTestOverview(ctx)
+		respond(w, o, err)
 	case get && route == "settings":
 		st := h.Infra.Settings()
 		writeJSON(w, http.StatusOK, map[string]any{

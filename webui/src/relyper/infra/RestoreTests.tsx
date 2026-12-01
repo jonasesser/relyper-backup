@@ -7,6 +7,7 @@ import { Button } from "../../components/ui/button";
 import { alerts } from "../../components/common/Alerts";
 import {
   infraApi,
+  NextTest,
   RestoreTestRecord,
   Results,
   TestRun,
@@ -194,8 +195,80 @@ const FileResults = ({ files }: { files: RestoreTestRecord["files"] }) => (
   </Stack>
 );
 
-const triggerLabel = (t: string) =>
-  t === "schedule" ? "scheduled" : t === "manual" ? "started manually" : t;
+export const triggerLabel = (t: string) =>
+  t === "schedule" ? "automatic" : t === "manual" ? "started manually" : t;
+
+// nextLabel says when the next automatic test runs (relyper #99).
+export const nextLabel = (n?: NextTest | null, now = Date.now()) => {
+  if (!n) return "";
+  if (ms(n.at) <= now) return "Next automatic test: within the next hour";
+  if (n.after_backup)
+    return `Next automatic test: after the next backup, at the latest ${dateTime(n.at)}`;
+  return `Next automatic test: ${dateTime(n.at)}`;
+};
+
+// TestStatus is the badge of a test: running, OK, OK with a warning,
+// failed or not run yet.
+export const TestStatus = ({
+  running,
+  ok,
+  warnings,
+  ran,
+}: {
+  running: boolean;
+  ok: boolean;
+  warnings?: number;
+  ran: boolean;
+}) => {
+  if (running)
+    return (
+      <Badge colorPalette="blue" data-testid="test-running">
+        <Spinner size="xs" /> running
+      </Badge>
+    );
+  if (!ran) return <Badge colorPalette="gray">not run yet</Badge>;
+  if (!ok) return <Badge colorPalette="red">Failed</Badge>;
+  if (warnings)
+    return (
+      <Badge colorPalette="orange" data-testid="test-warning">
+        OK after retry
+      </Badge>
+    );
+  return <Badge colorPalette="green">OK</Badge>;
+};
+
+export const statusAccent = (
+  running: boolean,
+  ran: boolean,
+  ok: boolean,
+  warnings?: number,
+) =>
+  running
+    ? "blue.500"
+    : !ran
+      ? "border"
+      : !ok
+        ? "red.500"
+        : warnings
+          ? "orange.400"
+          : "green.500";
+
+export const Warnings = ({ list }: { list?: string[] }) =>
+  list && list.length ? (
+    <Stack gap={0.5} mt={1} data-testid="test-warnings">
+      {list.map((w, i) => (
+        <Text
+          key={i}
+          fontSize="xs"
+          color="orange.600"
+          _dark={{ color: "orange.300" }}
+          wordBreak="break-word"
+        >
+          Warning: {w}
+        </Text>
+      ))}
+    </Stack>
+  ) : null;
 
 const TestBlock = <R extends VerifyRecord | RestoreTestRecord>({
   title,
@@ -206,7 +279,9 @@ const TestBlock = <R extends VerifyRecord | RestoreTestRecord>({
   busy,
   onRun,
   testId,
+  next,
 }: {
+  next?: NextTest | null;
   title: string;
   view: View<R> | null;
   previous?: R;
@@ -223,13 +298,8 @@ const TestBlock = <R extends VerifyRecord | RestoreTestRecord>({
   const shown = open ?? (running || (!!view && !view.ok));
   const current = view?.steps.filter((s) => s.state === "running").pop();
   const needsRun = !running && (!view || !view.ok);
-  const accent = running
-    ? "blue.500"
-    : !view
-      ? "border"
-      : view.ok
-        ? "green.500"
-        : "red.500";
+  const warnings = view?.record?.warnings;
+  const accent = statusAccent(running, !!view, !!view?.ok, warnings?.length);
   const hasDetails = !!view && view.steps.length + (details ? 1 : 0) > 0;
   // relyper: each test is its own card: name, state and its button on one
   // row, then what happened, then the step log on request.
@@ -247,17 +317,12 @@ const TestBlock = <R extends VerifyRecord | RestoreTestRecord>({
       <Flex gap={2} align="center" justify="space-between" wrap="wrap">
         <Flex gap={2} align="center" wrap="wrap" minW={0}>
           <Text fontWeight="semibold">{title}</Text>
-          {!view && <Badge colorPalette="gray">not run yet</Badge>}
-          {view && running && (
-            <Badge colorPalette="blue" data-testid="test-running">
-              <Spinner size="xs" /> running
-            </Badge>
-          )}
-          {view && !running && (
-            <Badge colorPalette={view.ok ? "green" : "red"}>
-              {view.ok ? "OK" : "Failed"}
-            </Badge>
-          )}
+          <TestStatus
+            running={running}
+            ok={!!view?.ok}
+            ran={!!view}
+            warnings={warnings?.length}
+          />
         </Flex>
         {/* relyper: a failed or missing test gets a prominent button. */}
         <Button
@@ -309,6 +374,12 @@ const TestBlock = <R extends VerifyRecord | RestoreTestRecord>({
           data-testid="test-error"
         >
           {view.error}
+        </Text>
+      )}
+      {view && !running && <Warnings list={warnings} />}
+      {!running && next && (
+        <Text fontSize="xs" color="fg.muted" mt={1} data-testid="test-next">
+          {nextLabel(next)}
         </Text>
       )}
       {running && previous && (
@@ -442,8 +513,9 @@ export const RestoreTests = ({
       <Box>
         <Text fontWeight="semibold">Restore tests</Text>
         <Text fontSize="xs" color="fg.muted" data-testid="restore-tests-info">
-          Checks that the backups of this app can really be restored. A test
-          never touches your running apps or their live data.{" "}
+          Checks that the backups of this app can really be restored. The tests
+          run automatically; a test never touches your running apps or their
+          live data.{" "}
           <Button
             size="xs"
             variant="plain"
@@ -481,6 +553,13 @@ export const RestoreTests = ({
                 temporary folder, checks their sizes and deletes the folder.
               </li>
             )}
+            <li>
+              Automatic: the database test runs after every backup with new
+              dumps (at most about once a day), the file test on a fixed
+              schedule (weekly by default). A failed test is repeated the next
+              day. If reading from the storage only works on a later try, the
+              test passes with a warning.
+            </li>
           </Stack>
         )}
       </Box>
@@ -501,6 +580,7 @@ export const RestoreTests = ({
             ) : undefined
           }
           busy={busy === "db"}
+          next={first?.next_database_test}
           onRun={() => start("db", () => infraApi.verify(app))}
         />
       )}
@@ -527,6 +607,7 @@ export const RestoreTests = ({
               ) : undefined
             }
             busy={busy === "file:" + plan}
+            next={r?.next_file_test}
             onRun={() =>
               start("file:" + plan, () => infraApi.restoreTest(plan))
             }

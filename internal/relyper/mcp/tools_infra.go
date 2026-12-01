@@ -96,6 +96,9 @@ type VerificationsOut struct {
 	// steps; running is true while it is going on.
 	LiveDatabase *infra.TestRun `json:"live_database_test,omitempty"`
 	LiveFiles    *infra.TestRun `json:"live_file_test,omitempty"`
+	// relyper #99: when the next automatic test runs.
+	NextDatabase *infra.NextTest `json:"next_database_test,omitempty"`
+	NextFiles    *infra.NextTest `json:"next_file_test,omitempty"`
 }
 
 type ReportOut struct {
@@ -135,7 +138,7 @@ func registerInfraTools(r *registrar) {
 			}
 			return &ReportOut{Markdown: md}, nil
 		})
-	addTool(r, read("get_verification_results", "Get verification results", "Returns the stored database restore tests of an app and/or file restore tests of a plan, newest first (the newest with its step log), and the latest test since the server started (live_database_test, live_file_test) with running=true while it is still going on."),
+	addTool(r, read("get_verification_results", "Get verification results", "Returns the stored database restore tests of an app and/or file restore tests of a plan, newest first (the newest with its step log), the latest test since the server started (live_database_test, live_file_test) with running=true while it is still going on, and when the next automatic test runs (next_database_test, next_file_test; after_backup: it waits for a new snapshot, at is when it runs anyway)."),
 		func(ctx context.Context, c caller, in VerificationsIn) (*VerificationsOut, error) {
 			if in.AppID == "" && in.PlanID == "" {
 				return nil, errors.New("give app_id or plan_id")
@@ -147,6 +150,7 @@ func registerInfraTools(r *registrar) {
 					out.Databases[i].Steps = nil
 				}
 				out.LiveDatabase = inf.LiveTest(infra.TestDatabase, in.AppID)
+				out.NextDatabase = inf.NextDatabaseTest(ctx, in.AppID)
 			}
 			if in.PlanID != "" {
 				out.Files = inf.RestoreTests(in.PlanID)
@@ -154,8 +158,13 @@ func registerInfraTools(r *registrar) {
 					out.Files[i].Steps = nil
 				}
 				out.LiveFiles = inf.LiveTest(infra.TestFiles, in.PlanID)
+				out.NextFiles = inf.NextFileTest(in.PlanID)
 			}
 			return out, nil
+		})
+	addTool(r, read("list_restore_tests", "List restore tests", "Lists the restore tests of all apps (database) and plans (files): the outcome of the latest and earlier tests, warnings (e.g. a read from the storage that only worked on a later try), whether one is running, and when the next automatic test runs. Failed and never run tests come first. Step logs: get_verification_results."),
+		func(ctx context.Context, c caller, in struct{}) (*infra.TestOverview, error) {
+			return inf.RestoreTestOverview(ctx)
 		})
 	addTool(r, read("propose_app_backup_plan", "Propose app backup plan", "Shows what create_app_backup_plan would set up for an app: every item it can back up (compose directory with .env, Easypanel settings, volumes and bind mounts, with a default choice; cache and temporary data are off by default), the dump directory, the hook that dumps the databases before each backup, and data that cannot be backed up from here. Changes nothing."),
 		func(ctx context.Context, c caller, in AppIn) (*infra.AppPlan, error) {

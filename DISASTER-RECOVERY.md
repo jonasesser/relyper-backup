@@ -199,7 +199,8 @@ Restoring a dump by hand, with the image listed in the manifest:
 | Redis | `<service>.rdb` | stop Redis, copy the file to `/data/dump.rdb`, start Redis |
 
 Relyper Backup tests this automatically: "Test database restore" (and the
-weekly schedule, `RELYPER_VERIFY_INTERVAL_DAYS`) restores the dumps from the
+automatic test of every new snapshot, at least every
+`RELYPER_VERIFY_INTERVAL_DAYS`) restores the dumps from the
 latest snapshot into a throwaway container without network and compares the
 counts with the manifest. It never restores into a running production
 database.

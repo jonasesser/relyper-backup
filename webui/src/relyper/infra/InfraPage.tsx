@@ -38,6 +38,7 @@ import { useLocation } from "react-router";
 import { SetupWizard } from "./SetupWizard";
 import { RecoveryPanel } from "./RecoveryPanel";
 import { RestoreTests } from "./RestoreTests";
+import { RestoreTestOverview } from "./RestoreTestOverview";
 import { AddRepoLink } from "./AddRepoLink";
 import { Markdown } from "./Markdown";
 import { StorageUsage } from "./StorageUsage";
@@ -1369,6 +1370,7 @@ export const InfraPage = () => {
             <TabsTrigger value="setup">Set up backups</TabsTrigger>
           )}
           <TabsTrigger value="readiness">Readiness</TabsTrigger>
+          <TabsTrigger value="tests">Restore tests</TabsTrigger>
           <TabsTrigger value="storage">Storage</TabsTrigger>
           <TabsTrigger value="report">Disaster recovery</TabsTrigger>
         </TabsList>
@@ -1500,6 +1502,24 @@ export const InfraPage = () => {
         </TabsContent>
         <TabsContent value="readiness">
           <ReadinessSection rd={rd} />
+        </TabsContent>
+        <TabsContent value="tests">
+          {tab === "tests" && (
+            <RestoreTestOverview
+              onOpenApp={(_, name) => {
+                // relyper #99: show the app's card, whatever its status.
+                setFilter({
+                  text: name,
+                  kind: "",
+                  protection: "",
+                  db: "",
+                  tag: "",
+                });
+                setTab("apps");
+                window.scrollTo(0, 0);
+              }}
+            />
+          )}
         </TabsContent>
         <TabsContent value="report">
           {tab === "report" && <ReportSection />}
