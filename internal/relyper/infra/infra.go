@@ -124,6 +124,7 @@ type Service struct {
 	invAt    time.Time
 	busy     map[string]bool     // app or plan IDs with a running verification
 	runs     map[string]*TestRun // latest restore test per kind and target
+	started  time.Time           // server start (cleanup of interrupted tests)
 	lastNote map[string]time.Time
 	notified map[string]string // app ID -> coverage state last notified
 	storage  map[string]StorageInfo
@@ -137,6 +138,8 @@ func New(d Deps, s Settings) (*Service, error) {
 		return nil, err
 	}
 	svc := &Service{d: d, s: s, store: st, busy: map[string]bool{}, runs: map[string]*TestRun{}, lastNote: map[string]time.Time{}, notified: map[string]string{}, storage: map[string]StorageInfo{}}
+	svc.started = time.Now()
+	svc.loadInterrupted() // relyper #97
 	if c, err := docker.New(s.DockerEndpoint); err == nil {
 		svc.docker = c
 	} else {

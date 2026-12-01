@@ -4,6 +4,8 @@ package infra
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -98,5 +100,31 @@ func TestResticError(t *testing.T) {
 	}
 	if got := resticError(errors.New("plain\nsecond")); got != "plain" {
 		t.Fatalf("plain error: %q", got)
+	}
+}
+
+// A test cut off by a restart shows up as interrupted, not as running.
+func TestInterruptedByRestart(t *testing.T) {
+	dir := t.TempDir()
+	s := &Service{d: Deps{DataDir: dir}}
+	lg, _ := s.beginTest(TestDatabase, "compose:x", "schedule")
+	lg.Stage("downloading the dump")
+	if _, err := os.Stat(filepath.Join(dir, "relyper-running-tests.json")); err != nil {
+		t.Fatalf("running test not saved: %v", err)
+	}
+	// "Restart": a new service on the same data directory.
+	s2 := &Service{d: Deps{DataDir: dir}}
+	s2.loadInterrupted()
+	r := s2.LiveTest(TestDatabase, "compose:x")
+	if r == nil || r.Running || r.OK || !strings.Contains(r.Error, "restarted") || r.Steps[0].State != StepFailed {
+		t.Fatalf("after restart: %+v", r)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "relyper-running-tests.json")); !os.IsNotExist(err) {
+		t.Fatal("marker file not removed")
+	}
+	// A test that ends normally leaves no marker.
+	lg.end(true, nil)
+	if _, err := os.Stat(filepath.Join(dir, "relyper-running-tests.json")); !os.IsNotExist(err) {
+		t.Fatal("marker file left after the end")
 	}
 }

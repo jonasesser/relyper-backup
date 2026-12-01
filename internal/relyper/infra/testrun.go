@@ -3,10 +3,16 @@
 package infra
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
+
+	"go.uber.org/zap"
 
 	"github.com/garethgeorge/backrest/pkg/restic"
 )
@@ -82,6 +88,7 @@ func (s *Service) beginTest(kind, target, trigger string) (*testLog, error) {
 		s.runs = map[string]*TestRun{}
 	}
 	s.runs[key] = &TestRun{Kind: kind, Target: target, Trigger: trigger, Started: fmtTime(time.Now()), Running: true, Steps: []TestStep{}}
+	s.saveRunningLocked()
 	return &testLog{s: s, key: key}, nil
 }
 
@@ -100,6 +107,7 @@ func (l *testLog) update(fn func(r *TestRun)) {
 	defer l.s.mu.Unlock()
 	if r := l.s.runs[l.key]; r != nil {
 		fn(r)
+		l.s.saveRunningLocked()
 	}
 }
 
@@ -232,4 +240,126 @@ func resticError(err error) string {
 		return "restic failed without output (" + firstLine(out.Err.Error()) + ")"
 	}
 	return "restic: " + msg + " (" + firstLine(out.Err.Error()) + ")"
+}
+
+// runningFile keeps the tests that are running, so that a test cut off by
+// a restart (update, crash) shows up as interrupted afterwards instead of
+// silently disappearing.
+func (s *Service) runningFile() string {
+	if s.d.DataDir == "" {
+		return ""
+	}
+	return filepath.Join(s.d.DataDir, "relyper-running-tests.json")
+}
+
+// saveRunningLocked writes the running tests; s.mu is held.
+func (s *Service) saveRunningLocked() {
+	f := s.runningFile()
+	if f == "" {
+		return
+	}
+	var running []*TestRun
+	for _, r := range s.runs {
+		if r.Running {
+			running = append(running, r)
+		}
+	}
+	if len(running) == 0 {
+		_ = os.Remove(f)
+		return
+	}
+	b, err := json.Marshal(running)
+	if err != nil {
+		return
+	}
+	tmp := f + ".tmp"
+	if os.WriteFile(tmp, b, 0o600) == nil {
+		_ = os.Rename(tmp, f)
+	}
+}
+
+// loadInterrupted turns tests that were running when the server stopped
+// into failed runs with a clear reason.
+func (s *Service) loadInterrupted() {
+	f := s.runningFile()
+	if f == "" {
+		return
+	}
+	b, err := os.ReadFile(f)
+	if err != nil {
+		return
+	}
+	fi, _ := os.Stat(f)
+	_ = os.Remove(f)
+	var runs []*TestRun
+	if json.Unmarshal(b, &runs) != nil {
+		return
+	}
+	stopped := time.Now()
+	if fi != nil {
+		stopped = fi.ModTime()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.runs == nil {
+		s.runs = map[string]*TestRun{}
+	}
+	for _, r := range runs {
+		if r == nil || r.Kind == "" || r.Target == "" {
+			continue
+		}
+		const why = "interrupted: Relyper Backup was restarted while this test was running; nothing was stored, run it again"
+		if n := len(r.Steps); n > 0 && r.Steps[n-1].State == StepRunning {
+			r.Steps[n-1].State = StepFailed
+			r.Steps[n-1].Detail = joinNonEmpty(r.Steps[n-1].Detail, "interrupted by the restart")
+		}
+		r.Running, r.OK, r.Error, r.Finished = false, false, why, fmtTime(stopped)
+		s.runs[testKey(r.Kind, r.Target)] = r
+	}
+}
+
+func joinNonEmpty(a, b string) string {
+	if a == "" {
+		return b
+	}
+	return a + "; " + b
+}
+
+// cleanupInterrupted removes what an interrupted test left behind: its
+// throwaway containers (only ones labelled relyper.verify=true) and its
+// temporary folders. Nothing else is touched.
+func (s *Service) cleanupInterrupted(ctx context.Context) {
+	if s.d.DataDir != "" {
+		for _, pat := range []string{"verify-*", "restoretest-*"} {
+			dirs, _ := filepath.Glob(filepath.Join(s.d.DataDir, "tmp", pat))
+			for _, d := range dirs {
+				// Only folders from before this start; a test started just
+				// now keeps its folder.
+				if fi, err := os.Stat(d); err == nil && fi.ModTime().Before(s.started) {
+					_ = os.RemoveAll(d)
+				}
+			}
+		}
+	}
+	if s.docker == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	list, err := s.docker.ListVerifyContainers(ctx)
+	if err != nil {
+		zap.S().Warnw("listing leftover restore-test containers", "error", err)
+		return
+	}
+	removed := 0
+	for _, c := range list {
+		if err := s.docker.RemoveVerifyContainer(ctx, c.ID); err != nil {
+			zap.S().Warnw("removing leftover restore-test container", "id", c.ID, "error", err)
+			continue
+		}
+		removed++
+	}
+	if removed > 0 {
+		s.record("system", "verify.cleanup", "ok", fmt.Sprintf("removed %d leftover restore-test %s of an interrupted test", removed, plural(removed, "container", "containers")))
+	}
 }
