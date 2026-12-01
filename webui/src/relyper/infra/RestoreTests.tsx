@@ -325,9 +325,23 @@ const TestBlock = <R extends VerifyRecord | RestoreTestRecord>({
 const dbSummary = (r: VerifyRecord) => {
   const list = r.results || [];
   const ok = list.filter((x) => x.ok).length;
-  const head = `Snapshot ${r.snapshot_id.slice(0, 8)} from ${dateTime(
-    r.snapshot_time,
-  )}`;
+  const snaps = r.snapshots?.length
+    ? r.snapshots
+    : [
+        {
+          plan: r.plan,
+          snapshot_id: r.snapshot_id,
+          snapshot_time: r.snapshot_time,
+        },
+      ];
+  const head = snaps
+    .map(
+      (x) =>
+        `Snapshot ${x.snapshot_id.slice(0, 8)} of plan ${x.plan} from ${dateTime(
+          x.snapshot_time,
+        )}`,
+    )
+    .join(", ");
   if (!list.length) return head;
   return `${head}: ${ok} of ${list.length} ${
     list.length === 1 ? "database" : "databases"
@@ -347,22 +361,25 @@ const fileSummary = (r: RestoreTestRecord) => {
 export const RestoreTests = ({
   app,
   database,
-  plan,
+  plans,
 }: {
   app: string;
-  database?: boolean; // the app has an app plan with database dumps
-  plan?: string; // plan for the file restore test
+  database?: boolean; // a plan dumps the app's databases
+  plans?: string[]; // plans for file restore tests
 }) => {
-  const [res, setRes] = useState<Results | null>(null);
+  const planList = plans || [];
+  const key = planList.join(",");
+  const [res, setRes] = useState<Results[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const load = useCallback(() => {
-    infraApi
-      .results(app, plan || "")
+    const ps = key ? key.split(",") : [""];
+    Promise.all(ps.map((p) => infraApi.results(app, p)))
       .then(setRes)
       .catch(() => setRes(null));
-  }, [app, plan]);
-  const running =
-    !!res?.live_database_test?.running || !!res?.live_file_test?.running;
+  }, [app, key]);
+  const running = (res || []).some(
+    (r) => !!r.live_database_test?.running || !!r.live_file_test?.running,
+  );
   useEffect(() => {
     load();
     // Faster while a test runs, so each step shows up as it happens.
@@ -382,11 +399,10 @@ export const RestoreTests = ({
     }
   };
 
-  if (!database && !plan) return null;
-  const dbRec = res?.database_restore_tests?.[0];
-  const fileRec = res?.file_restore_tests?.[0];
-  const dbView = pickView<VerifyRecord>(res?.live_database_test, dbRec);
-  const fileView = pickView<RestoreTestRecord>(res?.live_file_test, fileRec);
+  if (!database && !planList.length) return null;
+  const first = res?.[0];
+  const dbRec = first?.database_restore_tests?.[0];
+  const dbView = pickView<VerifyRecord>(first?.live_database_test, dbRec);
   return (
     <Stack
       gap={3}
@@ -402,9 +418,9 @@ export const RestoreTests = ({
         <Text fontSize="xs" color="fg.muted" data-testid="restore-tests-info">
           A restore test never touches your running apps or their live data.
           {database &&
-            " The database test loads the dumps from the newest snapshot into a throwaway container (same image, no network), checks that every database has the same tables as at backup time and deletes the container."}
-          {plan &&
-            " The file test restores a few sample files into a temporary folder, checks their sizes and deletes the folder."}
+            " The database test loads this app's dumps from the newest snapshots (its own plan or a shared database plan) into a throwaway container (same image, no network), checks that every database has the same tables as at backup time and deletes the container. SQLite copies are checked in a temporary folder."}
+          {planList.length > 0 &&
+            " The file test restores a few sample files of a plan into a temporary folder, checks their sizes and deletes the folder."}
         </Text>
       </Box>
       {database && (
@@ -427,22 +443,35 @@ export const RestoreTests = ({
           onRun={() => start("db", () => infraApi.verify(app))}
         />
       )}
-      {plan && (
-        <TestBlock<RestoreTestRecord>
-          title={`File restore test (plan ${plan})`}
-          testId="file-test"
-          view={fileView}
-          previous={fileView?.running ? fileRec : undefined}
-          summary={fileView?.record ? fileSummary(fileView.record) : undefined}
-          details={
-            fileView?.record?.files?.length ? (
-              <FileResults files={fileView.record.files} />
-            ) : undefined
-          }
-          busy={busy === "file"}
-          onRun={() => start("file", () => infraApi.restoreTest(plan))}
-        />
-      )}
+      {planList.map((plan, i) => {
+        const r = res?.[i];
+        const fileRec = r?.file_restore_tests?.[0];
+        const fileView = pickView<RestoreTestRecord>(
+          r?.live_file_test,
+          fileRec,
+        );
+        return (
+          <TestBlock<RestoreTestRecord>
+            key={plan}
+            title={`File restore test (plan ${plan})`}
+            testId={i === 0 ? "file-test" : `file-test-${plan}`}
+            view={fileView}
+            previous={fileView?.running ? fileRec : undefined}
+            summary={
+              fileView?.record ? fileSummary(fileView.record) : undefined
+            }
+            details={
+              fileView?.record?.files?.length ? (
+                <FileResults files={fileView.record.files} />
+              ) : undefined
+            }
+            busy={busy === "file:" + plan}
+            onRun={() =>
+              start("file:" + plan, () => infraApi.restoreTest(plan))
+            }
+          />
+        );
+      })}
     </Stack>
   );
 };

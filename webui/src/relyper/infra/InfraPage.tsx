@@ -826,7 +826,11 @@ const AppCard = ({
             )}
           </Box>
         )}
-        <RestoreTests app={app.app} database={hasAppPlan} plan={plan} />
+        <RestoreTests
+          app={app.app}
+          database={hasAppPlan}
+          plans={app.plans || []}
+        />
         <Flex gap={2} wrap="wrap">
           {services.length > 0 && (
             <Button

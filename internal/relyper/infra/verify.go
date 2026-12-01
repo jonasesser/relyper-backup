@@ -32,6 +32,9 @@ type VerifyRecord struct {
 	Results      []dbdump.VerifyResult `json:"results,omitempty"`
 	Trigger      string                `json:"trigger"` // manual, schedule
 	Steps        []TestStep            `json:"steps,omitempty"`
+	// Snapshots are all snapshots the test used (app plan and database
+	// plans); Plan and SnapshotID name the first.
+	Snapshots []VerifySnapshot `json:"snapshots,omitempty"`
 }
 
 // RestoreTestRecord is a file restore test from a snapshot.
@@ -101,13 +104,89 @@ func (s *Service) StartVerifyApp(appID, trigger, actor string) error {
 	return nil
 }
 
+// verifySource is a snapshot with database dumps of an app: the newest
+// snapshot of its app plan, or of a database plan that dumps some of its
+// database servers (labels are those servers' names in the manifest).
+type verifySource struct {
+	plan   *v1.Plan
+	run    planRun
+	dir    string          // dump directory in the snapshot
+	labels map[string]bool // nil: every dump in the manifest
+}
+
+// verifySources finds the snapshots with database dumps of an app.
+// noSnapshot lists plans that dump the app but have no snapshot yet.
+func (s *Service) verifySources(ctx context.Context, cfg *v1.Config, appID string) (out []verifySource, noSnapshot []string) {
+	var app verifySource
+	for _, p := range cfg.Plans {
+		id, dir := HookApp(p)
+		if id != appID {
+			continue
+		}
+		r := s.planRun(cfg, p.Id)
+		if r.snapshot == nil {
+			noSnapshot = append(noSnapshot, p.Id)
+			continue
+		}
+		if app.run.snapshot == nil || r.snapshot.UnixTimeMs > app.run.snapshot.UnixTimeMs {
+			app = verifySource{plan: p, run: r, dir: dbdump.Dir(dir, appID)}
+		}
+	}
+	if app.plan != nil {
+		out = append(out, app)
+		noSnapshot = nil
+	}
+	// relyper #94: database plans (e.g. a shared "db-others") dump the
+	// servers of many apps; test the dumps of this app's servers.
+	inv := s.Inventory(ctx, false)
+	a := inv.Find(appID)
+	if a == nil {
+		return out, noSnapshot
+	}
+	for _, p := range dbSetPlans(cfg) {
+		labels := map[string]bool{}
+		for _, svc := range a.Services {
+			if svc.Database == nil && len(dbdump.ServiceSQLite(svc)) == 0 {
+				continue
+			}
+			srvApp, srvName := serverOf(inv, *a, svc)
+			if len(p.selects(srvApp, srvName)) == 0 {
+				continue
+			}
+			label := a.Name + "." + svc.Name
+			if svc.Member != "" {
+				label = svc.Name // group services are named "<member>.<service>"
+			}
+			labels[label] = true
+		}
+		if len(labels) == 0 {
+			continue
+		}
+		r := s.planRun(cfg, p.plan.Id)
+		if r.snapshot == nil {
+			noSnapshot = append(noSnapshot, p.plan.Id)
+			continue
+		}
+		out = append(out, verifySource{plan: p.plan, run: r, dir: dbdump.Dir(p.dir, p.key), labels: labels})
+	}
+	return out, noSnapshot
+}
+
+// VerifySnapshot is one snapshot a database restore test used.
+type VerifySnapshot struct {
+	Plan         string `json:"plan"`
+	Repo         string `json:"repo"`
+	SnapshotID   string `json:"snapshot_id"`
+	SnapshotTime string `json:"snapshot_time"`
+}
+
 func (s *Service) verifyApp(ctx context.Context, lg *testLog, appID, trigger, actor string) (rec *VerifyRecord, err error) {
 	defer func() {
 		if rec == nil {
 			lg.end(false, err)
 		}
 	}()
-	lg.Stage("Finding the newest snapshot with the database dumps of " + appID)
+	lg.Stage("Finding the newest snapshots with the database dumps of " + appID)
 	if s.docker == nil {
 		return nil, errors.New("docker is not available")
 	}
@@ -115,27 +194,23 @@ func (s *Service) verifyApp(ctx context.Context, lg *testLog, appID, trigger, ac
 	if err != nil {
 		return nil, err
 	}
+	sources, waiting := s.verifySources(ctx, cfg, appID)
+	if len(sources) == 0 {
+		if len(waiting) > 0 {
+			return nil, fmt.Errorf("plan %s dumps the databases of %s but has no snapshot yet: run a backup of it first", strings.Join(waiting, ", "), appID)
+		}
+		return nil, fmt.Errorf("no plan dumps the databases of %s: create a backup plan for it (Back up app and databases) or add it to a database plan", appID)
+	}
 	rec = &VerifyRecord{App: appID, Time: fmtTime(time.Now()), Trigger: trigger}
-	var plan *v1.Plan
-	var run planRun
-	var dumpBase string
-	for _, p := range cfg.Plans {
-		id, dir := HookApp(p)
-		if id != appID {
-			continue
-		}
-		r := s.planRun(cfg, p.Id)
-		if r.snapshot != nil && (run.snapshot == nil || r.snapshot.UnixTimeMs > run.snapshot.UnixTimeMs) {
-			plan, run, dumpBase = p, r, dir
-		}
+	var found []string
+	for _, src := range sources {
+		vs := VerifySnapshot{Plan: src.plan.Id, Repo: src.plan.Repo, SnapshotID: src.run.snapshot.Id, SnapshotTime: fmtTime(time.UnixMilli(src.run.snapshot.UnixTimeMs))}
+		rec.Snapshots = append(rec.Snapshots, vs)
+		found = append(found, fmt.Sprintf("plan %s: snapshot %s from %s (repository %s)", vs.Plan, short(vs.SnapshotID), vs.SnapshotTime, vs.Repo))
 	}
-	if plan == nil {
-		rec = nil
-		return nil, fmt.Errorf("no snapshot with database dumps of %s yet: create an app plan and run a backup first", appID)
-	}
-	rec.Plan, rec.Repo, rec.SnapshotID = plan.Id, plan.Repo, run.snapshot.Id
-	rec.SnapshotTime = fmtTime(time.UnixMilli(run.snapshot.UnixTimeMs))
-	lg.Done(fmt.Sprintf("snapshot %s from %s, plan %s, repository %s", short(rec.SnapshotID), rec.SnapshotTime, plan.Id, plan.Repo))
+	first := rec.Snapshots[0]
+	rec.Plan, rec.Repo, rec.SnapshotID, rec.SnapshotTime = first.Plan, first.Repo, first.SnapshotID, first.SnapshotTime
+	lg.Done(strings.Join(found, "; "))
 	finish := func(err error) (*VerifyRecord, error) {
 		rec.Steps = lg.end(rec.OK && err == nil, err)
 		if err != nil {
@@ -152,40 +227,90 @@ func (s *Service) verifyApp(ctx context.Context, lg *testLog, appID, trigger, ac
 		s.record(actor, "verify.databases", outcome, fmt.Sprintf("%s snapshot %s: %s", appID, short(rec.SnapshotID), verifySummary(rec)))
 		return rec, nil
 	}
-	repo, err := s.d.Orchestrator.GetRepoOrchestrator(plan.Repo)
-	if err != nil {
-		return finish(err)
-	}
-	dir := dbdump.Dir(dumpBase, appID)
-	lg.Stage("Reading the list of database dumps (manifest) from the snapshot")
-	var mb bytes.Buffer
-	if err := repo.Dump(ctx, run.snapshot.Id, path.Join(dir, dbdump.ManifestName), &mb); err != nil {
-		return finish(fmt.Errorf("reading the dump manifest from the snapshot: %w", err))
-	}
-	var m dbdump.Manifest
-	if err := json.Unmarshal(mb.Bytes(), &m); err != nil {
-		return finish(fmt.Errorf("the dump manifest in the snapshot is unreadable: %w", err))
-	}
-	if len(m.Dumps) == 0 {
-		return finish(errors.New("the snapshot contains no database dump"))
-	}
-	lg.Done(fmt.Sprintf("%d %s: %s", len(m.Dumps), plural(len(m.Dumps), "database", "databases"), dumpNames(m.Dumps)))
 	lg.Stage("Creating a temporary folder for the downloaded dumps")
 	tmp, err := s.tmpDir("verify-")
 	if err != nil {
 		return finish(err)
 	}
+	defer os.RemoveAll(tmp)
 	rec.OK = true
+	tested := 0
+	for _, src := range sources {
+		n, err := s.verifySource(ctx, lg, rec, src, tmp)
+		if err != nil {
+			rec.OK = false
+			if len(sources) == 1 {
+				os.RemoveAll(tmp)
+				return finish(err)
+			}
+			lg.Problem(firstLine(err.Error()))
+			if rec.Error != "" {
+				rec.Error += "; "
+			}
+			rec.Error += "plan " + src.plan.Id + ": " + firstLine(err.Error())
+		}
+		tested += n
+	}
+	if tested == 0 && rec.Error == "" {
+		rec.OK = false
+		rec.Error = "the snapshots contain no database dump of this app"
+	}
+	lg.Stage("Deleting the temporary folder")
+	if err := os.RemoveAll(tmp); err != nil {
+		lg.Problem(firstLine(err.Error()))
+	}
+	return finish(nil)
+}
+
+// verifySource tests the dumps of one snapshot; it returns how many it
+// tested. An error means the snapshot could not be read at all.
+func (s *Service) verifySource(ctx context.Context, lg *testLog, rec *VerifyRecord, src verifySource, tmp string) (int, error) {
+	repo, err := s.d.Orchestrator.GetRepoOrchestrator(src.plan.Repo)
+	if err != nil {
+		return 0, err
+	}
+	lg.Stagef("Reading the list of database dumps (manifest) from the snapshot of plan %s", src.plan.Id)
+	var mb bytes.Buffer
+	if err := repo.Dump(ctx, src.run.snapshot.Id, path.Join(src.dir, dbdump.ManifestName), &mb); err != nil {
+		return 0, fmt.Errorf("reading the dump manifest from the snapshot: %w", err)
+	}
+	var m dbdump.Manifest
+	if err := json.Unmarshal(mb.Bytes(), &m); err != nil {
+		return 0, fmt.Errorf("the dump manifest in the snapshot is unreadable: %w", err)
+	}
+	var dumps []dbdump.Dump
 	for _, d := range m.Dumps {
+		if src.labels == nil || src.labels[d.Service] {
+			dumps = append(dumps, d)
+		}
+	}
+	var stopped []string
+	for _, l := range m.Stopped {
+		if src.labels == nil || src.labels[l] {
+			stopped = append(stopped, l)
+		}
+	}
+	if len(dumps) == 0 {
+		if len(stopped) > 0 {
+			lg.Done("no dump: " + strings.Join(stopped, ", ") + " was stopped at backup time; its files are backed up as files")
+			return 0, nil
+		}
+		return 0, errors.New("the snapshot contains no dump of this app's databases")
+	}
+	detail := fmt.Sprintf("%d %s of this app: %s", len(dumps), plural(len(dumps), "dump", "dumps"), dumpNames(dumps))
+	if other := len(m.Dumps) - len(dumps); other > 0 {
+		detail += fmt.Sprintf("; %d %s of other apps in this plan %s tested with those apps", other, plural(other, "dump", "dumps"), plural(other, "is", "are"))
+	}
+	lg.Done(detail)
+	for _, d := range dumps {
 		name := dumpName(d)
 		local := filepath.Join(tmp, filepath.Base(d.File))
 		lg.Stagef("%s: downloading the dump %s (%s) from the snapshot", name, d.File, formatBytes(d.Bytes))
 		f, err := os.OpenFile(local, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 		if err != nil {
-			os.RemoveAll(tmp)
-			return finish(err)
+			return 0, err
 		}
-		err = repo.Dump(ctx, run.snapshot.Id, path.Join(dir, d.File), f)
+		err = repo.Dump(ctx, src.run.snapshot.Id, path.Join(src.dir, d.File), f)
 		f.Close()
 		if err != nil {
 			msg := "reading the dump from the snapshot failed: " + firstLine(err.Error())
@@ -212,11 +337,7 @@ func (s *Service) verifyApp(ctx context.Context, lg *testLog, appID, trigger, ac
 			lg.Result(false, name+": restore test failed", strings.Join(r.Problems, "; "))
 		}
 	}
-	lg.Stage("Deleting the temporary folder")
-	if err := os.RemoveAll(tmp); err != nil {
-		lg.Problem(firstLine(err.Error()))
-	}
-	return finish(nil)
+	return len(dumps), nil
 }
 
 func dumpName(d dbdump.Dump) string {

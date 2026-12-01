@@ -78,7 +78,7 @@ func TestVerifyAppEarlyFailureIsVisible(t *testing.T) {
 }
 
 func TestFormatBytes(t *testing.T) {
-	for n, want := range map[int64]string{0: "0 B", 999: "999 B", 1500: "1.5 kB", 2_500_000: "2.5 MB"} {
+	for n, want := range map[int64]string{0: "0 B", 999: "999 B", 1536: "1.5 KB", 5 << 20: "5.0 MB"} {
 		if got := formatBytes(n); got != want {
 			t.Errorf("formatBytes(%d) = %q, want %q", n, got, want)
 		}

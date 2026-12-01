@@ -189,16 +189,17 @@ func (l *testLog) end(ok bool, err error) []TestStep {
 	return steps
 }
 
-// formatBytes renders a size for the step log, e.g. "1.5 MB".
+// formatBytes renders a size for the step log like the web UI does, e.g.
+// "1.5 KB" (1024 based).
 func formatBytes(n int64) string {
-	const unit = 1000
+	const unit = 1024
 	if n < unit {
 		return fmt.Sprintf("%d B", n)
 	}
 	div, exp := int64(unit), 0
-	for m := n / unit; m >= unit; m /= unit {
+	for m := n / unit; m >= unit && exp < 3; m /= unit {
 		div *= unit
 		exp++
 	}
-	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "kMGTPE"[exp])
+	return fmt.Sprintf("%.1f %cB", float64(n)/float64(div), "KMGT"[exp])
 }

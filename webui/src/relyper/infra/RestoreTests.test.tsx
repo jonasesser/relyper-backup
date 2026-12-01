@@ -71,7 +71,7 @@ describe("RestoreTests", () => {
 
   it("explains that live data is not touched", async () => {
     renderWithProviders(
-      <RestoreTests app="compose:shop" database plan="app-shop" />,
+      <RestoreTests app="compose:shop" database plans={["app-shop"]} />,
     );
     expect(await screen.findByTestId("restore-tests-info")).toHaveTextContent(
       "never touches your running apps",
@@ -191,7 +191,9 @@ describe("RestoreTests", () => {
         },
       ],
     };
-    renderWithProviders(<RestoreTests app="compose:shop" plan="app-shop" />);
+    renderWithProviders(
+      <RestoreTests app="compose:shop" plans={["app-shop"]} />,
+    );
     const block = await screen.findByTestId("file-test");
     expect(
       await within(block).findByText(/1 of 2 sample files restored/),
@@ -200,5 +202,38 @@ describe("RestoreTests", () => {
       "restored size 98, expected 99",
     );
     expect(block).toHaveTextContent("scheduled");
+  });
+});
+
+describe("RestoreTests with several plans", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  it("offers a file restore test for every plan of the app", async () => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        calls.push(url);
+        return Promise.resolve(
+          json({ database_restore_tests: null, file_restore_tests: null }),
+        );
+      }),
+    );
+    renderWithProviders(
+      <RestoreTests
+        app="compose:shop"
+        database
+        plans={["others", "app-system-easypanel"]}
+      />,
+    );
+    expect(await screen.findByTestId("file-test")).toHaveTextContent(
+      "plan others",
+    );
+    expect(
+      screen.getByTestId("file-test-app-system-easypanel"),
+    ).toHaveTextContent("plan app-system-easypanel");
+    fireEvent.click(screen.getByTestId("file-test-app-system-easypanel-run"));
+    await vi.waitFor(() =>
+      expect(calls.some((c) => c.includes("restore-test"))).toBe(true),
+    );
   });
 });

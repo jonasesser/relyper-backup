@@ -264,6 +264,12 @@ export type VerifyRecord = {
   results?: VerifyResult[];
   trigger: string;
   steps?: TestStep[];
+  snapshots?: {
+    plan: string;
+    repo: string;
+    snapshot_id: string;
+    snapshot_time: string;
+  }[];
 };
 
 export type RestoredFile = {

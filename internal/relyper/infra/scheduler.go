@@ -2,8 +2,11 @@ package infra
 
 import (
 	"context"
+	"strings"
 	"time"
 
+	"github.com/garethgeorge/backrest/internal/relyper/dbdump"
+	"github.com/garethgeorge/backrest/internal/relyper/discovery"
 	"github.com/garethgeorge/backrest/internal/relyper/quota"
 
 	"go.uber.org/zap"
@@ -59,6 +62,7 @@ func (s *Service) tick(ctx context.Context) {
 		s.checkOverduePlans(cfg, now)
 	}
 	if s.s.VerifyInterval > 0 {
+		verified := map[string]bool{}
 		for _, p := range cfg.Plans {
 			if p.GetSchedule().GetDisabled() || s.planRun(cfg, p.Id).snapshot == nil {
 				continue
@@ -72,11 +76,29 @@ func (s *Service) tick(ctx context.Context) {
 					zap.S().Warnw("scheduled restore test", "plan", p.Id, "error", err)
 				}
 			}
-			if appID != "" && s.docker != nil {
+			if appID != "" && !strings.HasPrefix(appID, dbdump.SetKeyPrefix) && s.docker != nil {
+				verified[appID] = true
 				if v := s.store.verifications(appID); len(v) == 0 || olderThan(v[0].Time, now, s.s.VerifyInterval) {
 					if _, err := s.VerifyApp(ctx, appID, "schedule", "system"); err != nil {
 						zap.S().Warnw("scheduled database verification", "app", appID, "error", err)
 					}
+				}
+			}
+		}
+		// relyper #94: apps whose databases only a database plan dumps.
+		if s.docker != nil && len(dbSetPlans(cfg)) > 0 {
+			for _, a := range s.Inventory(ctx, false).Apps {
+				if verified[a.ID] || a.Kind == discovery.KindGroup {
+					continue
+				}
+				if v := s.store.verifications(a.ID); len(v) > 0 && !olderThan(v[0].Time, now, s.s.VerifyInterval) {
+					continue
+				}
+				if src, _ := s.verifySources(ctx, cfg, a.ID); len(src) == 0 {
+					continue
+				}
+				if _, err := s.VerifyApp(ctx, a.ID, "schedule", "system"); err != nil {
+					zap.S().Warnw("scheduled database verification", "app", a.ID, "error", err)
 				}
 			}
 		}
