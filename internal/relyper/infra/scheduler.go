@@ -21,7 +21,8 @@ func (s *Service) Run(ctx context.Context) {
 	defer quota.SetGate(nil)
 	go s.watchOperations(ctx)
 	go s.migratePlans(ctx)
-	go s.cleanupInterrupted(ctx) // relyper #97
+	go s.cleanupInterrupted(ctx)  // relyper #97
+	go s.runStaleLockCleanup(ctx) // relyper #102
 	// Give the server time to start before the first round.
 	select {
 	case <-ctx.Done():

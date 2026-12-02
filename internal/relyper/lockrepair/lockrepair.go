@@ -46,7 +46,10 @@ func IsLockFailure(op *v1.Operation) bool {
 	}
 	msg := op.GetDisplayMessage()
 	return strings.Contains(msg, "repository is already locked") ||
-		strings.Contains(msg, "unable to create lock")
+		strings.Contains(msg, "unable to create lock") ||
+		// relyper #102: a forget (often one waiting for a lock) cut off by a
+		// restart or redeploy; the retry does the cleanup again.
+		strings.Contains(msg, "incomplete when orchestrator was restarted")
 }
 
 type planFailures struct {

@@ -423,6 +423,10 @@ type Task struct {
 	DesiredState string `json:"DesiredState"`
 	Status       struct {
 		State string `json:"State"`
+		// ContainerStatus names the task's container (relyper #102).
+		ContainerStatus struct {
+			ContainerID string `json:"ContainerID"`
+		} `json:"ContainerStatus"`
 	} `json:"Status"`
 }
 
@@ -430,6 +434,19 @@ type Task struct {
 func (c *Client) ListTasks(ctx context.Context) ([]Task, error) {
 	var out []Task
 	err := c.do(ctx, http.MethodGet, "/tasks", url.Values{"filters": {`{"desired-state":["running"]}`}}, nil, &out)
+	return out, err
+}
+
+// ListAllTasks lists all Swarm tasks the daemon still knows, also the shut
+// down ones of earlier versions of a service (relyper #102). It returns
+// nil, nil when the daemon is not a Swarm manager.
+func (c *Client) ListAllTasks(ctx context.Context) ([]Task, error) {
+	var out []Task
+	err := c.do(ctx, http.MethodGet, "/tasks", nil, nil, &out)
+	var e *APIError
+	if errors.As(err, &e) && (e.Status == http.StatusServiceUnavailable || e.Status == http.StatusNotAcceptable) {
+		return nil, nil
+	}
 	return out, err
 }
 

@@ -399,11 +399,17 @@ every `RELYPER_VERIFY_INTERVAL_DAYS` per plan. A failed test of either kind
 is repeated after 20 hours. Automatic tests do not start while an operation
 of the same repository runs or is due within the hour, and forget and prune
 wait up to 15 minutes for a lock (`--retry-lock`); a forget that still
-failed on a lock is retried every 30 minutes. At start, Relyper Backup
-removes locks that all come from earlier containers of the same instance
-(host names recorded in `<data>/relyper-hosts.json`): after a redeploy the
-old container's restic processes are gone, but restic would wait 30 minutes
-before treating their locks as stale. Locks can also be checked and removed
+failed on a lock (or was cut off by a restart) is retried every 30
+minutes. At start and then every 10 minutes, Relyper Backup removes the
+locks of a repository when all of them come from earlier containers of the
+same instance: after a redeploy the old container's restic processes are
+gone, but restic would wait 30 minutes before treating their locks as
+stale. Earlier containers are the host names recorded in
+`<data>/relyper-hosts.json` and, through the Docker API, stopped tasks of
+the same Swarm service (Easypanel) or stopped containers of the same
+Compose service (a container's host name is the start of its ID). The
+dashboard does not count a failure that a later successful run of the same
+kind, plan and repository fixed. Locks can also be checked and removed
 by hand: Infrastructure page, "Storage" tab, "Check locks" per repository
 (owner, host, process and age of each lock; "Remove stale lock" asks for
 confirmation and is refused while a restic process of this Relyper Backup

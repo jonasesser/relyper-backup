@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/garethgeorge/backrest/internal/relyper/docker"
 	"github.com/garethgeorge/backrest/pkg/restic"
 )
 
@@ -39,5 +40,41 @@ func TestLockOwnersAndVerdict(t *testing.T) {
 	// The token does not depend on the order and changes with the set.
 	if lockToken(raw) != lockToken([]restic.LockInfo{raw[1], raw[0]}) || lockToken(raw) == lockToken(raw[:1]) {
 		t.Fatal("token")
+	}
+}
+
+func TestGoneSiblings(t *testing.T) {
+	task := func(svc, id, state string) docker.Task {
+		var t docker.Task
+		t.ServiceID, t.Status.State, t.Status.ContainerStatus.ContainerID = svc, state, id
+		return t
+	}
+	cur := "aaaaaaaaaaaa"
+	tasks := []docker.Task{
+		task("s1", cur+"0000", "running"),
+		task("s1", "bbbbbbbbbbbb1111", "shutdown"), // earlier version of this service
+		task("s1", "", "rejected"),
+		task("s2", "cccccccccccc2222", "shutdown"), // another service
+		task("s1", "dddddddddddd3333", "running"),  // a replica that still runs
+	}
+	got := goneSiblings(cur, tasks, nil)
+	if len(got) != 1 || !got["bbbbbbbbbbbb"] {
+		t.Fatalf("swarm: %v", got)
+	}
+	lbl := func(p, s string) map[string]string {
+		return map[string]string{"com.docker.compose.project": p, "com.docker.compose.service": s}
+	}
+	containers := []docker.ContainerSummary{
+		{ID: cur + "x", State: "running", Labels: lbl("p", "backup")},
+		{ID: "eeeeeeeeeeee9", State: "exited", Labels: lbl("p", "backup")},
+		{ID: "ffffffffffff9", State: "exited", Labels: lbl("p", "db")},
+	}
+	got = goneSiblings(cur, nil, containers)
+	if len(got) != 1 || !got["eeeeeeeeeeee"] {
+		t.Fatalf("compose: %v", got)
+	}
+	// Unknown own container (custom host name): nothing is recognized.
+	if got := goneSiblings("myhost", tasks, containers); len(got) != 0 {
+		t.Fatalf("unknown: %v", got)
 	}
 }

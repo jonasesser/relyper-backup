@@ -27,21 +27,24 @@ type OpSummary struct {
 
 // Overview is the dashboard health summary.
 type Overview struct {
-	GeneratedAt     string           `json:"generated_at"`
-	Level           string           `json:"level"` // ready, at_risk, not_ready
-	DockerAvailable bool             `json:"docker_available"`
-	Apps            map[string]int   `json:"apps"` // by protection
-	AppsTotal       int              `json:"apps_total"`
-	Failed24h       []OpSummary      `json:"failed_24h"`
-	FailedCount24h  int              `json:"failed_count_24h"`
-	Running         []OpSummary      `json:"running"`
-	LastBackup      *OpSummary       `json:"last_successful_backup,omitempty"`
-	LastCheck       *OpSummary       `json:"last_successful_check,omitempty"`
-	LastDBRestore   *VerifiedRestore `json:"last_verified_database_restore,omitempty"`
-	LastFileRestore *VerifiedRestore `json:"last_verified_file_restore,omitempty"`
-	Repos           []RepoReadiness  `json:"repos"`
-	Attention       []string         `json:"attention,omitempty"` // most important problems
-	Backups24h      map[string]int   `json:"backups_24h"`         // success, warning, error
+	GeneratedAt     string         `json:"generated_at"`
+	Level           string         `json:"level"` // ready, at_risk, not_ready
+	DockerAvailable bool           `json:"docker_available"`
+	Apps            map[string]int `json:"apps"` // by protection
+	AppsTotal       int            `json:"apps_total"`
+	Failed24h       []OpSummary    `json:"failed_24h"`
+	FailedCount24h  int            `json:"failed_count_24h"`
+	// ResolvedCount24h: failures of the last 24 h that a later successful
+	// run of the same kind, plan and repository fixed; not in FailedCount24h.
+	ResolvedCount24h int              `json:"resolved_count_24h"`
+	Running          []OpSummary      `json:"running"`
+	LastBackup       *OpSummary       `json:"last_successful_backup,omitempty"`
+	LastCheck        *OpSummary       `json:"last_successful_check,omitempty"`
+	LastDBRestore    *VerifiedRestore `json:"last_verified_database_restore,omitempty"`
+	LastFileRestore  *VerifiedRestore `json:"last_verified_file_restore,omitempty"`
+	Repos            []RepoReadiness  `json:"repos"`
+	Attention        []string         `json:"attention,omitempty"` // most important problems
+	Backups24h       map[string]int   `json:"backups_24h"`         // success, warning, error
 }
 
 // VerifiedRestore is the latest successful restore test.
@@ -103,6 +106,10 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 		since := now.Add(-24 * time.Hour).UnixMilli()
 		stop := errors.New("stop")
 		n := 0
+		// relyper #102: a failure that a later run of the same kind, plan and
+		// repository fixed (e.g. a forget that failed on a lock and passed on
+		// the retry, a check that passed later) is resolved and does not count.
+		fixed := map[string]bool{}
 		_ = s.d.OpLog.Query(oplog.Query{}.SetInstanceID(cfg.Instance).SetReversed(true), func(op *v1.Operation) error {
 			n++
 			kind := opKind(op)
@@ -115,13 +122,18 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 					o.Running = append(o.Running, summarize(op))
 				}
 			case v1.OperationStatus_STATUS_ERROR:
-				if op.UnixTimeStartMs >= since {
+				if fixed[kind+"\x00"+op.PlanId+"\x00"+op.RepoId] {
+					if op.UnixTimeStartMs >= since {
+						o.ResolvedCount24h++
+					}
+				} else if op.UnixTimeStartMs >= since {
 					o.FailedCount24h++
 					if len(o.Failed24h) < 5 {
 						o.Failed24h = append(o.Failed24h, summarize(op))
 					}
 				}
 			case v1.OperationStatus_STATUS_SUCCESS, v1.OperationStatus_STATUS_WARNING:
+				fixed[kind+"\x00"+op.PlanId+"\x00"+op.RepoId] = true
 				sum := summarize(op)
 				if kind == "backup" && o.LastBackup == nil {
 					o.LastBackup = &sum

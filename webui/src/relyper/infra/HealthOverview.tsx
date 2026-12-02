@@ -208,6 +208,13 @@ export const HealthOverview = () => {
             {f.repo}) failed {when(f.time)}: {f.message}
           </Text>
         ))}
+        {(o.resolved_count_24h || 0) > 0 && (
+          <Text color="fg.muted" data-testid="resolved-24h">
+            {o.resolved_count_24h === 1
+              ? "1 failure in the last 24 h was fixed by a later successful run and is not counted."
+              : `${o.resolved_count_24h} failures in the last 24 h were fixed by a later successful run and are not counted.`}
+          </Text>
+        )}
       </Stack>
       {o.repos.some((r) => r.storage) && (
         <Stack gap={1} fontSize="sm">

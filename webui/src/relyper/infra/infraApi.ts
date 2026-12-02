@@ -152,6 +152,7 @@ export type Overview = {
   apps_total: number;
   failed_24h: OpSummary[];
   failed_count_24h: number;
+  resolved_count_24h?: number;
   running: OpSummary[];
   last_successful_backup?: OpSummary;
   last_successful_check?: OpSummary;

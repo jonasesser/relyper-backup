@@ -14,8 +14,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/garethgeorge/backrest/internal/relyper/docker"
 	"github.com/garethgeorge/backrest/internal/relyper/lockrepair"
 	"github.com/garethgeorge/backrest/pkg/restic"
+	"go.uber.org/zap"
 )
 
 // Owners of a lock.
@@ -160,14 +162,138 @@ func (s *Service) anyTestRunning() bool {
 	return false
 }
 
-// earlierHosts are the host names of earlier containers of this instance
-// (recorded by lockrepair in the Backrest data directory, the parent of
-// Deps.DataDir).
-func (s *Service) earlierHosts(current string) map[string]bool {
-	if s.d.DataDir == "" {
-		return nil
+// earlierHosts are the host names of earlier containers of this instance:
+// those recorded by lockrepair in the Backrest data directory (the parent of
+// Deps.DataDir), and those Docker still knows as stopped containers of the
+// same Swarm service or Compose service (relyper #102), so locks of
+// containers from before the host list existed are recognized too.
+func (s *Service) earlierHosts(ctx context.Context, current string) map[string]bool {
+	out := map[string]bool{}
+	if s.d.DataDir != "" {
+		for h := range lockrepair.PreviousHosts(filepath.Dir(s.d.DataDir), current) {
+			out[h] = true
+		}
 	}
-	return lockrepair.PreviousHosts(filepath.Dir(s.d.DataDir), current)
+	if s.docker != nil && current != "" {
+		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		tasks, err := s.docker.ListAllTasks(cctx)
+		if err != nil {
+			zap.S().Debugf("relyper: list swarm tasks for lock owners: %v", err)
+		}
+		containers, err := s.docker.ListContainers(cctx)
+		if err != nil {
+			zap.S().Debugf("relyper: list containers for lock owners: %v", err)
+		}
+		for h := range goneSiblings(current, tasks, containers) {
+			out[h] = true
+		}
+	}
+	return out
+}
+
+// shortID is the host name Docker gives a container: the first 12
+// characters of its ID.
+func shortID(id string) string {
+	if len(id) < 12 {
+		return ""
+	}
+	return id[:12]
+}
+
+// goneSiblings returns the host names of containers that ran the same
+// Swarm service or Compose service as the current container (whose host
+// name is current) and do not run any more. A restic process in such a
+// container is gone with it.
+func goneSiblings(current string, tasks []docker.Task, containers []docker.ContainerSummary) map[string]bool {
+	out := map[string]bool{}
+	service := ""
+	for _, t := range tasks {
+		if shortID(t.Status.ContainerStatus.ContainerID) == current {
+			service = t.ServiceID
+		}
+	}
+	if service != "" {
+		for _, t := range tasks {
+			h := shortID(t.Status.ContainerStatus.ContainerID)
+			if t.ServiceID == service && h != "" && h != current && t.Status.State != "running" {
+				out[h] = true
+			}
+		}
+	}
+	var project, svc string
+	for _, c := range containers {
+		if shortID(c.ID) == current {
+			project, svc = c.Labels["com.docker.compose.project"], c.Labels["com.docker.compose.service"]
+		}
+	}
+	if project != "" && svc != "" {
+		for _, c := range containers {
+			h := shortID(c.ID)
+			if h != "" && h != current && c.State != "running" &&
+				c.Labels["com.docker.compose.project"] == project && c.Labels["com.docker.compose.service"] == svc {
+				out[h] = true
+			}
+		}
+	}
+	return out
+}
+
+// CleanStaleLocks removes, in every repository of this instance, the locks
+// when all of them come from earlier containers of this instance (relyper
+// #102). It runs at start and then every few minutes, so a forget that
+// waits for such a lock goes on without anyone stepping in. A repository
+// with any other lock is left alone.
+func (s *Service) CleanStaleLocks(ctx context.Context) {
+	cfg, err := s.cfg()
+	if err != nil || s.d.Orchestrator == nil {
+		return
+	}
+	for _, r := range cfg.Repos {
+		if ctx.Err() != nil {
+			return
+		}
+		if r.GetOriginInstanceId() != "" && r.GetOriginInstanceId() != cfg.GetInstance() {
+			continue
+		}
+		cur, raw, err := s.readLocks(ctx, r.Id)
+		if err != nil || len(raw) == 0 {
+			continue
+		}
+		all := true
+		for _, l := range cur.Locks {
+			all = all && l.Owner == LockEarlierContainer
+		}
+		if !all {
+			continue
+		}
+		if _, err := s.RemoveRepoLocks(ctx, r.Id, cur.Token, "system:stale-lock-cleanup"); err != nil {
+			zap.S().Warnf("relyper: remove locks of earlier containers in repo %q: %v", r.Id, err)
+			continue
+		}
+		zap.S().Infof("relyper: removed %d lock(s) of earlier containers in repo %q", len(raw), r.Id)
+	}
+}
+
+// staleLockInterval is how often CleanStaleLocks runs.
+const staleLockInterval = 10 * time.Minute
+
+func (s *Service) runStaleLockCleanup(ctx context.Context) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(time.Minute):
+	}
+	t := time.NewTicker(staleLockInterval)
+	defer t.Stop()
+	for {
+		s.CleanStaleLocks(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
 }
 
 func (s *Service) readLocks(ctx context.Context, repoID string) (*RepoLocks, []restic.LockInfo, error) {
@@ -182,7 +308,7 @@ func (s *Service) readLocks(ctx context.Context, repoID string) (*RepoLocks, []r
 		return nil, nil, fmt.Errorf("read the locks: %w", err)
 	}
 	host, _ := os.Hostname()
-	locks := lockOwners(raw, host, s.earlierHosts(host), time.Now())
+	locks := lockOwners(raw, host, s.earlierHosts(ctx, host), time.Now())
 	ok, reason, warning := lockVerdict(locks, s.anyTestRunning())
 	out := &RepoLocks{Repo: repoID, Locks: locks, CanRemove: ok, Reason: reason, Warning: warning}
 	if len(raw) > 0 {
