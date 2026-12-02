@@ -69,7 +69,7 @@ Keep this list current; it is the merge checklist.
 | `internal/resticinstaller/resticinstaller.go` | `RequiredResticVersion` 0.20.0 | #38 |
 | `internal/resticinstaller/verify.go` | `github.com/ProtonMail/go-crypto/openpgp` instead of the deprecated `golang.org/x/crypto/openpgp` (one argument added) | #38 |
 | `internal/api/summarydashboard.go` | a backup whose forget or hook failed counts as warning (`internal/api/relyper_summary.go`) | #85 |
-| `cmd/backrest/backrest.go` (lock repair) | starts `lockrepair.RunAfter`: retries forgets that failed on a stale lock, removes the failed attempts on success | #85 |
+| `cmd/backrest/backrest.go` (lock repair) | starts `lockrepair.RunAfter` (with the data dir): removes locks of earlier containers of this instance, retries forgets that failed on a lock every 30 minutes, removes the failed attempts on success | #85, #100, #101 |
 | `pkg/restic/restic.go` (`commandWithContext`) | a cancelled restic command gets SIGINT instead of SIGKILL so it removes its lock (`pkg/restic/relyper_cancel.go`) | #84 |
 | `internal/orchestrator/repo/repo.go` | `UnlockIfAutoEnabled` always runs `restic unlock` (stale locks only), regardless of `auto_unlock` | #84 |
 | `internal/orchestrator/repo/repo.go` | `Forget` and `Prune` pass `--retry-lock 15m` (`relyperWaitForLock` in the Relyper-owned `relyper_lock.go`), so they wait for a lock instead of failing | #100 |

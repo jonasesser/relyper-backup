@@ -570,6 +570,27 @@ export type PlanContents = {
   excludes?: string[];
 };
 
+// relyper #101: restic locks of a repository.
+export type RepoLock = {
+  created: string;
+  age_minutes: number;
+  exclusive: boolean;
+  host: string;
+  user?: string;
+  pid: number;
+  owner: "this_container" | "earlier_container" | "other_computer";
+  stale: boolean;
+};
+
+export type RepoLocks = {
+  repo: string;
+  locks: RepoLock[];
+  token?: string;
+  can_remove: boolean;
+  reason?: string;
+  warning?: string;
+};
+
 export const infraApi = {
   planContents: (plan: string) =>
     call<PlanContents>(`plan-contents?plan=${encodeURIComponent(plan)}`),
@@ -599,6 +620,13 @@ export const infraApi = {
       limit_bytes: limitBytes,
       block,
     }),
+  repoLocks: (repo: string) =>
+    call<RepoLocks>("locks?repo=" + encodeURIComponent(repo)),
+  removeRepoLocks: (repo: string, token: string) =>
+    call<{ repo: string; removed: RepoLock[]; message: string }>(
+      "locks/remove",
+      { repo, token },
+    ),
   setTags: (app: string, tags: string[]) =>
     call<{ app: string; tags: string[] }>("tags/set", { app, tags }),
   setSkip: (app: string, service: string, database: string, skip: boolean) =>

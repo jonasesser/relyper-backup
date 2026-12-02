@@ -166,6 +166,11 @@ func registerInfraTools(r *registrar) {
 		func(ctx context.Context, c caller, in struct{}) (*infra.TestOverview, error) {
 			return inf.RestoreTestOverview(ctx)
 		})
+	// relyper #101: restic locks of a repository and their removal.
+	addTool(r, read("list_repository_locks", "List repository locks", "Lists the restic locks of a repository: when each was created, by which host and process, exclusive or not, and whether it belongs to a restic process of this running Relyper Backup, to an earlier container of this instance (gone after a redeploy) or to another computer. Also says whether remove_repository_locks is allowed now and returns the lock_token it needs."),
+		func(ctx context.Context, c caller, in RepoIDIn) (*infra.RepoLocks, error) {
+			return inf.RepoLocks(ctx, in.RepoID)
+		})
 	addTool(r, read("propose_app_backup_plan", "Propose app backup plan", "Shows what create_app_backup_plan would set up for an app: every item it can back up (compose directory with .env, Easypanel settings, volumes and bind mounts, with a default choice; cache and temporary data are off by default), the dump directory, the hook that dumps the databases before each backup, and data that cannot be backed up from here. Changes nothing."),
 		func(ctx context.Context, c caller, in AppIn) (*infra.AppPlan, error) {
 			return inf.ProposeAppPlan(ctx, in.AppID)
@@ -388,6 +393,31 @@ func registerConceptTools(r *registrar) {
 			}
 			return &StartedOut{OperationID: id, Message: "Backup of plan " + plan.Id + " queued; it dumps the databases first."}, nil
 		})
+
+	addRestricted(r, restrictedSpec[RemoveLocksIn]{
+		toolSpec: toolSpec{Name: "remove_repository_locks", Title: "Remove repository locks", Scope: mcpauth.ScopeReposManage, Destructive: true,
+			Description: "Removes all restic locks of a repository (restic unlock --remove-all), so that a forget, prune or check that waits for a lock left by a process that is gone can continue. Pass the lock_token from list_repository_locks: nothing is removed if the locks changed since. Refused while a restic process of this Relyper Backup holds a lock or a restore test runs."},
+		Preview: func(ctx context.Context, in RemoveLocksIn) (string, any, error) {
+			l, err := inf.RepoLocks(ctx, in.RepoID)
+			if err != nil {
+				return "", nil, err
+			}
+			if in.LockToken == "" || l.Token != in.LockToken {
+				return "", nil, infra.ErrLocksChanged
+			}
+			if !l.CanRemove {
+				return "", nil, errors.New(l.Reason)
+			}
+			return fmt.Sprintf("Remove %d lock(s) of repository %s", len(l.Locks), in.RepoID), l, nil
+		},
+		Execute: func(ctx context.Context, c caller, in RemoveLocksIn) (int64, any, error) {
+			res, err := inf.RemoveRepoLocks(ctx, in.RepoID, in.LockToken, c.actor())
+			if err != nil {
+				return 0, nil, err
+			}
+			return 0, res, nil
+		},
+	})
 
 	containerAction := func(action, title, desc string) {
 		addRestricted(r, restrictedSpec[ContainerActionIn]{

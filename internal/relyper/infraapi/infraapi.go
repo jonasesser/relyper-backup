@@ -64,6 +64,8 @@ type body struct {
 	// LimitBytes and Block for limit/set (0 removes the limit).
 	LimitBytes int64 `json:"limit_bytes"`
 	Block      bool  `json:"block"`
+	// Token for locks/remove: the set of locks the user confirmed.
+	Token string `json:"token"`
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -157,6 +159,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case !get && route == "limit/set":
 		l, err := h.Infra.SetRepoLimit(b.Repo, b.LimitBytes, b.Block, user(r))
 		respond(w, map[string]any{"repo": b.Repo, "limit": l}, err)
+	case get && route == "locks":
+		// relyper #101: restic locks of a repository with their owner.
+		l, err := h.Infra.RepoLocks(ctx, r.URL.Query().Get("repo"))
+		respond(w, l, err)
+	case !get && route == "locks/remove":
+		res, err := h.Infra.RemoveRepoLocks(ctx, b.Repo, b.Token, user(r))
+		if errors.Is(err, infra.ErrLocksChanged) {
+			fail(w, http.StatusConflict, err)
+			return
+		}
+		respond(w, res, err)
 	case !get && route == "restore/stage":
 		res, err := h.Infra.StageAppRestore(ctx, b.App, user(r))
 		respond(w, res, err)

@@ -15,6 +15,7 @@ package lockrepair
 
 import (
 	"context"
+	"os"
 	"strings"
 	"time"
 
@@ -134,8 +135,16 @@ func planHasRetention(cfg *v1.Config, planID, repoID string) bool {
 // (which reset the task queue) are done first, and then every Interval, so
 // that a forget that failed on a lock while the server runs (e.g. during a
 // long restore test) is retried and its red mark goes away (relyper #100).
-func RunAfter(ctx context.Context, delay time.Duration, sched Scheduler, log OpLog) {
+//
+// relyper #101: before the first run, locks left by earlier containers of
+// this instance are removed (see ClearOwnLocks); dataDir keeps their names.
+func RunAfter(ctx context.Context, delay time.Duration, sched Scheduler, log OpLog, dataDir string) {
+	var previous map[string]bool
+	if host, err := os.Hostname(); err == nil && dataDir != "" {
+		previous = recordHost(dataDir, host)
+	}
 	wait := delay
+	first := true
 	for {
 		select {
 		case <-ctx.Done():
@@ -143,6 +152,12 @@ func RunAfter(ctx context.Context, delay time.Duration, sched Scheduler, log OpL
 		case <-time.After(wait):
 		}
 		wait = Interval
+		if first {
+			first = false
+			if orch, ok := sched.(RepoOrchestrators); ok {
+				ClearOwnLocks(ctx, orch, previous)
+			}
+		}
 		n, err := Repair(sched, log)
 		if err != nil {
 			zap.S().Warnf("relyper: look for cleanups that failed on a repository lock: %v", err)

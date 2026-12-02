@@ -399,7 +399,17 @@ every `RELYPER_VERIFY_INTERVAL_DAYS` per plan. A failed test of either kind
 is repeated after 20 hours. Automatic tests do not start while an operation
 of the same repository runs or is due within the hour, and forget and prune
 wait up to 15 minutes for a lock (`--retry-lock`); a forget that still
-failed on a lock is retried every 30 minutes. A read from the storage that only works on a
+failed on a lock is retried every 30 minutes. At start, Relyper Backup
+removes locks that all come from earlier containers of the same instance
+(host names recorded in `<data>/relyper-hosts.json`): after a redeploy the
+old container's restic processes are gone, but restic would wait 30 minutes
+before treating their locks as stale. Locks can also be checked and removed
+by hand: Infrastructure page, "Storage" tab, "Check locks" per repository
+(owner, host, process and age of each lock; "Remove stale lock" asks for
+confirmation and is refused while a restic process of this Relyper Backup
+holds a lock or a restore test runs). Over MCP: `list_repository_locks` and
+`remove_repository_locks` (scope `repos:manage`, needs an approval).
+A read from the storage that only works on a
 later try passes with a warning, so unreliable storage stays visible. The
 "Restore tests" tab of the Infrastructure page lists all tests. A
 database restore test starts a container from the database's own image

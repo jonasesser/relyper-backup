@@ -47,6 +47,13 @@ type RepoRefIn struct {
 	RepoID string `json:"repo_id"`
 }
 
+// RemoveLocksIn selects the locks to remove (relyper #101).
+type RemoveLocksIn struct {
+	ApprovalField
+	RepoID    string `json:"repo_id"`
+	LockToken string `json:"lock_token" jsonschema:"the lock_token returned by list_repository_locks"`
+}
+
 type PlanRefIn struct {
 	ApprovalField
 	PlanID string `json:"plan_id"`

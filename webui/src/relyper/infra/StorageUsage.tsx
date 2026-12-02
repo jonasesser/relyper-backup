@@ -18,6 +18,7 @@ import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { SectionCard } from "../../components/common/SectionCard";
 import { alerts } from "../../components/common/Alerts";
+import { RepoLocksPanel } from "./RepoLocks";
 import { backrestService } from "../../api/client";
 import {
   DoRepoTaskRequest_Task,
@@ -343,6 +344,7 @@ const RepoCard = ({ r, reload }: { r: RepoUsage; reload: () => void }) => {
             </Box>
           </Stack>
         )}
+        <RepoLocksPanel repo={r.repo} />
         {r.plans.length === 0 ? (
           <Text fontSize="sm" color="fg.muted">
             No plan stores its backups here.

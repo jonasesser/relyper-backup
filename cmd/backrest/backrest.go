@@ -146,7 +146,7 @@ func runApp() {
 		orch.Run(ctx)
 	}()
 	// relyper: redo cleanups that failed on a stale repository lock
-	go lockrepair.RunAfter(ctx, lockrepair.StartDelay, orch, opLog)
+	go lockrepair.RunAfter(ctx, lockrepair.StartDelay, orch, opLog, env.DataDir())
 	go func() {
 		defer wg.Done()
 		syncMgr.RunSync(ctx)
