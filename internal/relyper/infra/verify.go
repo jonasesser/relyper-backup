@@ -323,7 +323,13 @@ func (s *Service) verifySource(ctx context.Context, lg *testLog, rec *VerifyReco
 				return 0, err
 			}
 			dctx, cancel := context.WithTimeout(ctx, downloadTimeout)
-			err = repo.Dump(dctx, src.run.snapshot.Id, path.Join(src.dir, d.File), f)
+			if attempt == 1 {
+				err = repo.Dump(dctx, src.run.snapshot.Id, path.Join(src.dir, d.File), f)
+			} else {
+				// relyper #103: later tries read one piece at a time; some
+				// FTP servers refuse parallel reads of the same pack.
+				err = repo.DumpOneAtATime(dctx, src.run.snapshot.Id, path.Join(src.dir, d.File), f)
+			}
 			timedOut := dctx.Err() == context.DeadlineExceeded
 			cancel()
 			f.Close()
@@ -339,7 +345,7 @@ func (s *Service) verifySource(ctx context.Context, lg *testLog, rec *VerifyReco
 			case <-ctx.Done():
 			case <-time.After(downloadPause):
 			}
-			lg.Stagef("%s: downloading the dump again (try %d of %d)", name, attempt+1, downloadAttempts)
+			lg.Stagef("%s: downloading the dump again, one piece at a time (try %d of %d)", name, attempt+1, downloadAttempts)
 		}
 		if err == nil && failedTries > 0 {
 			rec.Warnings = append(rec.Warnings, fmt.Sprintf("%s: reading the dump from the storage failed %d %s and worked on try %d; the storage answers unreliably (%s)", name, failedTries, plural(failedTries, "time", "times"), failedTries+1, clip(firstLine(resticError(lastErr)), 240)))

@@ -1,9 +1,12 @@
 // Relyper-owned: forget and prune wait for a lock instead of failing
-// (relyper #100); locks of earlier containers are removed at start (#101).
+// (relyper #100); locks of earlier containers are removed at start (#101);
+// a dump with one storage request at a time (#103).
 package repo
 
 import (
 	"context"
+	"io"
+	"strings"
 
 	"github.com/garethgeorge/backrest/pkg/restic"
 )
@@ -51,4 +54,19 @@ func (r *RepoOrchestrator) RemoveAllLocks(ctx context.Context) error {
 	ctx, flush := forwardResticLogs(ctx)
 	defer flush()
 	return r.repo.RemoveAllLocks(ctx)
+}
+
+// DumpOneAtATime is Dump with a single request to the storage at a time
+// (restic -o rclone.connections=1 for rclone repositories). Some FTP
+// servers answer parallel reads of the same pack file with "does not exist"
+// (relyper #103); the restore test uses it when a normal download failed.
+// For other repositories it is the same as Dump.
+func (r *RepoOrchestrator) DumpOneAtATime(ctx context.Context, snapshotID, snapshotPath string, output io.Writer) error {
+	ctx, flush := forwardResticLogs(ctx)
+	defer flush()
+	var opts []restic.GenericOption
+	if strings.HasPrefix(r.repoConfig.GetUri(), "rclone:") {
+		opts = append(opts, restic.WithFlags("-o", "rclone.connections=1"))
+	}
+	return r.repo.Dump(ctx, snapshotID, snapshotPath, output, opts...)
 }
