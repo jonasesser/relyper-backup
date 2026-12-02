@@ -423,6 +423,8 @@ func (s *Service) addPlan(plan *v1.Plan, repoID string) error {
 		if !found {
 			return nil, fmt.Errorf("repository %q not found", repoID)
 		}
+		// relyper #100: a default schedule gets the next free start time.
+		staggerPlan(cfg.Plans, plan)
 		cfg.Plans = append(cfg.Plans, proto.Clone(plan).(*v1.Plan))
 		cfg.Modno++
 		return cfg, nil

@@ -453,8 +453,9 @@ const CreatePlanForm = ({
         </Flex>
       )}
       <Text color="fg.muted" fontSize="xs">
-        Schedule daily at 02:30, keep 7 daily, 4 weekly and 6 monthly snapshots.
-        You can change both on the plan page afterwards.
+        Runs daily at night (each plan gets its own start time between 01:00 and
+        05:40), keeps 7 daily, 4 weekly and 6 monthly snapshots. You can change
+        both on the plan page afterwards.
       </Text>
     </Stack>
   );

@@ -72,6 +72,7 @@ Keep this list current; it is the merge checklist.
 | `cmd/backrest/backrest.go` (lock repair) | starts `lockrepair.RunAfter`: retries forgets that failed on a stale lock, removes the failed attempts on success | #85 |
 | `pkg/restic/restic.go` (`commandWithContext`) | a cancelled restic command gets SIGINT instead of SIGKILL so it removes its lock (`pkg/restic/relyper_cancel.go`) | #84 |
 | `internal/orchestrator/repo/repo.go` | `UnlockIfAutoEnabled` always runs `restic unlock` (stale locks only), regardless of `auto_unlock` | #84 |
+| `internal/orchestrator/repo/repo.go` | `Forget` and `Prune` pass `--retry-lock 15m` (`relyperWaitForLock` in the Relyper-owned `relyper_lock.go`), so they wait for a lock instead of failing | #100 |
 | `webui/src/features/repositories/AddRepoModal.tsx` (auto unlock) | auto-unlock toggle hidden (no effect any more) | #84 |
 | `pkg/restic/restic.go` | `toForgetFlags` adds `--keep-tag relyper-pinned` next to other keep rules; `ForgetSnapshot` refuses pinned snapshots (helpers in the Relyper-owned `pkg/restic/relyper_pin.go`; `internal/orchestrator/repo/relyper_pin.go` adds `SetPinned`) | #67 |
 | `webui/src/features/operations/OperationTreeView.tsx` | snapshot view: Pin/Unpin button, no Forget button for pinned snapshots; title and actions wrap instead of overlapping | #67, #70 |

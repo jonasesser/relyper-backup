@@ -130,23 +130,32 @@ func planHasRetention(cfg *v1.Config, planID, repoID string) bool {
 	return false
 }
 
-// RunAfter calls Repair once after delay, so that start-up configuration
-// changes (which reset the task queue) are done first.
+// RunAfter calls Repair after delay, so that start-up configuration changes
+// (which reset the task queue) are done first, and then every Interval, so
+// that a forget that failed on a lock while the server runs (e.g. during a
+// long restore test) is retried and its red mark goes away (relyper #100).
 func RunAfter(ctx context.Context, delay time.Duration, sched Scheduler, log OpLog) {
-	select {
-	case <-ctx.Done():
-		return
-	case <-time.After(delay):
-	}
-	n, err := Repair(sched, log)
-	if err != nil {
-		zap.S().Warnf("relyper: look for cleanups that failed on a stale lock: %v", err)
-		return
-	}
-	if n > 0 {
-		zap.S().Infof("relyper: retrying the cleanup of %d plan(s) that failed on a stale repository lock", n)
+	wait := delay
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(wait):
+		}
+		wait = Interval
+		n, err := Repair(sched, log)
+		if err != nil {
+			zap.S().Warnf("relyper: look for cleanups that failed on a repository lock: %v", err)
+			continue
+		}
+		if n > 0 {
+			zap.S().Infof("relyper: retrying the cleanup of %d plan(s) that failed on a repository lock", n)
+		}
 	}
 }
+
+// Interval is how often Repair runs after the first time.
+const Interval = 30 * time.Minute
 
 // StartDelay is how long after start Repair runs.
 const StartDelay = 30 * time.Second

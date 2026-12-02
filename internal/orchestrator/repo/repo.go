@@ -225,7 +225,7 @@ func (r *RepoOrchestrator) Forget(ctx context.Context, policy *v1.RetentionPolic
 
 	result, err := r.repo.Forget(
 		ctx, protoutil.RetentionPolicyFromProto(policy),
-		opts...,
+		append(opts, relyperWaitForLock)..., // relyper #100
 	)
 	if err != nil {
 		return nil, fmt.Errorf("forget for repo %v: %w", r.repoConfig.Id, err)
@@ -276,6 +276,7 @@ func (r *RepoOrchestrator) Prune(ctx context.Context, output io.Writer) error {
 	}
 
 	r.logger(ctx).Debug("prune snapshots")
+	opts = append(opts, relyperWaitForLock) // relyper #100
 	err := r.repo.Prune(ctx, output, opts...)
 	if err != nil {
 		return fmt.Errorf("prune snapshots for repo %v: %w", r.repoConfig.Id, err)

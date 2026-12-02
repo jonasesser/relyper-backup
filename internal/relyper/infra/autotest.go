@@ -4,6 +4,7 @@ package infra
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -11,6 +12,7 @@ import (
 	"go.uber.org/zap"
 
 	v1 "github.com/garethgeorge/backrest/gen/go/v1"
+	"github.com/garethgeorge/backrest/internal/oplog"
 	"github.com/garethgeorge/backrest/internal/relyper/dbdump"
 
 	"github.com/garethgeorge/backrest/internal/relyper/discovery"
@@ -277,6 +279,49 @@ func (s *Service) RestoreTestOverview(ctx context.Context) (*TestOverview, error
 	return out, nil
 }
 
+// backupWindow: an automatic test does not start when an operation of the
+// same repository runs or is due within this time (relyper #100). A test
+// reads with a shared lock for many minutes on slow storage; the forget
+// after a backup needs the repository alone.
+const backupWindow = time.Hour
+
+// repoBusy reports whether an operation (backup, forget, prune, check) of a
+// repository runs now or is scheduled within backupWindow.
+func (s *Service) repoBusy(cfg *v1.Config, repoID string, now time.Time) bool {
+	if s.d.OpLog == nil {
+		return false
+	}
+	var guid string
+	for _, r := range cfg.Repos {
+		if r.Id == repoID {
+			guid = r.Guid
+		}
+	}
+	if guid == "" {
+		return false
+	}
+	limit := now.Add(backupWindow).UnixMilli()
+	busy := false
+	q := oplog.Query{}.SetInstanceID(cfg.Instance).SetRepoGUID(guid).SetReversed(true).SetLimit(200)
+	_ = s.d.OpLog.Query(q, func(op *v1.Operation) error {
+		switch op.Status {
+		case v1.OperationStatus_STATUS_INPROGRESS:
+			busy = true
+		case v1.OperationStatus_STATUS_PENDING:
+			if op.UnixTimeStartMs <= limit {
+				busy = true
+			}
+		}
+		if busy {
+			return errStopQuery
+		}
+		return nil
+	})
+	return busy
+}
+
+var errStopQuery = errors.New("stop")
+
 // autoTests runs the restore tests that are due, one after another.
 func (s *Service) autoTests(ctx context.Context, cfg *v1.Config) {
 	now := time.Now()
@@ -292,7 +337,7 @@ func (s *Service) autoTests(ctx context.Context, cfg *v1.Config) {
 		if appID == "" && !s.coversDiscoveredApp(ctx, p.Id) {
 			continue
 		}
-		if s.nextFileTest(p.Id, now).due(now) {
+		if s.nextFileTest(p.Id, now).due(now) && !s.repoBusy(cfg, p.Repo, time.Now()) {
 			if _, err := s.RestoreTest(ctx, p.Id, "schedule", "system"); err != nil {
 				zap.S().Warnw("scheduled restore test", "plan", p.Id, "error", err)
 			}
@@ -324,6 +369,11 @@ func (s *Service) autoDatabaseTest(ctx context.Context, cfg *v1.Config, appID st
 	now := time.Now()
 	if !s.nextDatabaseTest(appID, src, now).due(now) {
 		return
+	}
+	for _, x := range src {
+		if s.repoBusy(cfg, x.plan.Repo, now) {
+			return // the next round tries again
+		}
 	}
 	if _, err := s.VerifyApp(ctx, appID, "schedule", "system"); err != nil {
 		zap.S().Warnw("scheduled database verification", "app", appID, "error", err)

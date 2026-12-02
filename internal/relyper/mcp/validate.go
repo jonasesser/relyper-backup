@@ -11,6 +11,7 @@ import (
 
 	v1 "github.com/garethgeorge/backrest/gen/go/v1"
 	"github.com/garethgeorge/backrest/internal/oplog"
+	"github.com/garethgeorge/backrest/internal/relyper/infra"
 )
 
 // Finding is one result of the configuration validation.
@@ -40,6 +41,7 @@ var checkedRules = []string{
 	"every plan has a schedule, retention and paths that exist inside the container",
 	"last backup of each enabled plan succeeded and is not older than twice its interval (or 48 hours)",
 	"at least two repositories exist (second copy)",
+	"plans of one repository do not all start at the same time",
 }
 
 func (s *Server) validate(ctx context.Context, recommendations bool) (*FindingsOut, error) {
@@ -104,6 +106,13 @@ func (s *Server) validate(ctx context.Context, recommendations bool) (*FindingsO
 
 	if len(cfg.Repos) == 1 {
 		add("info", "single_copy", "instance", "All backups go to one repository. A second copy (another provider or location) protects against loss of that storage and against deletion by a compromised server.", "Create a second repository and a plan that backs up the same paths.", "create_repository")
+	}
+	// relyper #100: plans that start together queue up and hold the
+	// repository lock for a long time in one go.
+	for _, g := range infra.SameStartTimes(cfg) {
+		if len(g.Plans) >= 3 {
+			add("warning", "same_start_time", "repo:"+g.Repo, fmt.Sprintf("%d plans start at the same time (%s): %s. They queue up, and the cleanup after each backup and the restore tests wait for each other.", len(g.Plans), g.Cron, strings.Join(g.Plans, ", ")), "Give the plans different start times with update_backup_plan, e.g. 20 minutes apart at night.", "update_backup_plan")
+		}
 	}
 	if len(cfg.Plans) == 0 {
 		add("warning", "no_plans", "instance", "No backup plan exists, nothing is backed up.", "Create a plan with create_backup_plan.", "create_backup_plan")

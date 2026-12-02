@@ -452,7 +452,7 @@ export const SetupWizard = ({
                 <Field
                   label="Other apps (cron)"
                   w={{ base: "100%", md: "220px" }}
-                  helperText="Default: daily at 02:30"
+                  helperText="Default: daily at night; each new plan gets its own start time between 01:00 and 05:40"
                 >
                   <Input
                     size="sm"

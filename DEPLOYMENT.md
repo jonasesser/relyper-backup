@@ -294,8 +294,11 @@ MCP), pick an app, choose a repository and create its backup plan. The plan:
   bind mounts, without the live database files. The
   preview lists every item with a checkbox; cache and temporary mounts are
   off by default, the Docker socket is never included;
-- runs daily at 02:30 and keeps 7 daily, 4 weekly and 12 monthly snapshots
-  (change it on the plan page).
+- runs daily at night and keeps 7 daily, 4 weekly and 12 monthly snapshots
+  (change it on the plan page). Each new plan gets its own start time,
+  20 minutes apart between 01:00 and 05:40; new database plans (every 6
+  hours) start 5 minutes apart. Plans that start at the same time queue up
+  and hold the repository for a long time in one go.
 
 To keep a snapshot no matter what the retention says (for example a known
 good state before a big change, in case a problem shows up weeks later),
@@ -393,7 +396,10 @@ for every new snapshot with dumps of an app (at most once in 20 hours, so
 normally after every daily backup), and at the latest every
 `RELYPER_VERIFY_INTERVAL_DAYS`. A file restore test of sample files runs
 every `RELYPER_VERIFY_INTERVAL_DAYS` per plan. A failed test of either kind
-is repeated after 20 hours. A read from the storage that only works on a
+is repeated after 20 hours. Automatic tests do not start while an operation
+of the same repository runs or is due within the hour, and forget and prune
+wait up to 15 minutes for a lock (`--retry-lock`); a forget that still
+failed on a lock is retried every 30 minutes. A read from the storage that only works on a
 later try passes with a warning, so unreliable storage stays visible. The
 "Restore tests" tab of the Infrastructure page lists all tests. A
 database restore test starts a container from the database's own image
