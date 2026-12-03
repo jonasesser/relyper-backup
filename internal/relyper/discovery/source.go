@@ -8,6 +8,8 @@ package discovery
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"os"
 	"path"
 	"path/filepath"
@@ -75,8 +77,8 @@ func refDigest(ref string) string {
 
 // findImages adds the registry digest and build time of every service's
 // image. A Docker guard older than #106 refuses the image inspect; then
-// only the image ID is known.
-func findImages(ctx context.Context, c *docker.Client, apps []App) {
+// only the image ID is known, and findImages reports the refusal.
+func findImages(ctx context.Context, c *docker.Client, apps []App) (refused bool) {
 	type info struct {
 		digests []string
 		created string
@@ -90,8 +92,13 @@ func findImages(ctx context.Context, c *docker.Client, apps []App) {
 			}
 			in, ok := cache[s.ImageID]
 			if !ok {
-				if len(cache) < 300 {
-					if d, err := c.InspectImage(ctx, s.ImageID); err == nil {
+				if len(cache) < 300 && !refused {
+					d, err := c.InspectImage(ctx, s.ImageID)
+					var ae *docker.APIError
+					if errors.As(err, &ae) && ae.Status == http.StatusForbidden {
+						refused = true
+					}
+					if err == nil {
 						in = &info{digests: d.RepoDigests}
 						if t, err := time.Parse(time.RFC3339Nano, d.Created); err == nil && !t.IsZero() {
 							in.created = t.UTC().Format(time.RFC3339)
@@ -109,6 +116,7 @@ func findImages(ctx context.Context, c *docker.Client, apps []App) {
 			}
 		}
 	}
+	return refused
 }
 
 // pickDigest picks the registry digest of the image's own repository.

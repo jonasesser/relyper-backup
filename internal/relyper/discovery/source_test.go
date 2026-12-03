@@ -1,6 +1,11 @@
 package discovery
 
 import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+
+	"github.com/garethgeorge/backrest/internal/relyper/docker"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -149,5 +154,24 @@ func TestFindGitEasypanelAndCompose(t *testing.T) {
 	grp := merge("group:x", "x", KindGroup, []*App{&inv.Apps[0], &inv.Apps[1]}, true)
 	if len(grp.Git) != 2 || grp.Git[0].Service != "budget.budget" || grp.Git[1].Service != "shop" {
 		t.Fatalf("group: %+v", grp.Git)
+	}
+}
+
+func TestFindImagesRefusedByOldGuard(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/images/") {
+			http.Error(w, `{"message":"not allowed"}`, http.StatusForbidden)
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer srv.Close()
+	c, err := docker.New("tcp://" + strings.TrimPrefix(srv.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	apps := []App{{Services: []Service{{Image: "redis:7", ImageID: "sha256:0123ef"}}}}
+	if !findImages(context.Background(), c, apps) || apps[0].Services[0].ImageDigest != "" {
+		t.Fatal("refusal not reported")
 	}
 }

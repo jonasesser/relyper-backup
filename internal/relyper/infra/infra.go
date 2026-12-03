@@ -171,7 +171,7 @@ func (s *Service) Inventory(ctx context.Context, refresh bool) *discovery.Invent
 		inv = discovery.Discover(ctx, s.docker, discovery.Options{PathMap: s.s.PathMap, SelfID: discovery.SelfContainerID()})
 		// relyper: a guard built from another version allows other dump
 		// scripts (e.g. no database sizes); say so instead of failing quietly.
-		inv.Docker.GuardOutdated = inv.Docker.Access == "guard" && inv.Docker.GuardPolicy != dbdump.PolicyFingerprint()
+		inv.Docker.GuardOutdated = inv.Docker.GuardOutdated || (inv.Docker.Access == "guard" && inv.Docker.GuardPolicy != dbdump.PolicyFingerprint())
 		if s.s.DockerConfigError != "" && inv.Docker.Error == "" {
 			inv.Docker.Error = s.s.DockerConfigError
 		}

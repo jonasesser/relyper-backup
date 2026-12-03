@@ -320,7 +320,10 @@ func Discover(ctx context.Context, c *docker.Client, opt Options) *Inventory {
 	inv.Apps, inv.Docker.Easypanel = Build(containers, services, opt)
 	inv.Docker.EasypanelConfig = EasypanelConfig(containers, opt)
 	findSQLite(inv.Apps)
-	findImages(ctx, c, inv.Apps)
+	// A guard older than #106 refuses image reads: it needs a redeploy.
+	if findImages(ctx, c, inv.Apps) && inv.Docker.Access == "guard" {
+		inv.Docker.GuardOutdated = true
+	}
 	findGit(inv)
 	return inv
 }
