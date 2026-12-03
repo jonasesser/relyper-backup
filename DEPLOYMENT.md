@@ -415,6 +415,15 @@ by hand: Infrastructure page, "Storage" tab, "Check locks" per repository
 confirmation and is refused while a restic process of this Relyper Backup
 holds a lock or a restore test runs). Over MCP: `list_repository_locks` and
 `remove_repository_locks` (scope `repos:manage`, needs an approval).
+Some storage lists a pack file but refuses to return its content, every
+time; restore tests then fail with "Load(<data/…>) … does not exist" and
+new backups keep pointing to the same unreadable data. Over MCP,
+`find_damaged_packs` lists the packs that restore tests and checks of the
+last 14 days could not read, and `repair_damaged_packs` (scope
+`repos:manage`, needs an approval) runs `restic repair packs` for them and
+then backs up every plan of the repository again, so the data is uploaded
+again. Data of old snapshots that no longer exists on the server stays
+lost (it was unreadable anyway); a check afterwards shows such snapshots.
 A read from the storage that only works on a
 later try passes with a warning, so unreliable storage stays visible. The
 "Restore tests" tab of the Infrastructure page lists all tests. A

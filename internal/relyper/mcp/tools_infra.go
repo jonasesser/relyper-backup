@@ -209,6 +209,11 @@ func registerInfraTools(r *registrar) {
 		func(ctx context.Context, c caller, in RepoIDIn) (*infra.RepoLocks, error) {
 			return inf.RepoLocks(ctx, in.RepoID)
 		})
+	// relyper #107: packs that restore tests or checks could not read.
+	addTool(r, read("find_damaged_packs", "Find damaged packs", "Lists the pack files of a repository that restore tests or checks could not read in the last 14 days (for example a storage that lists a file but refuses to return it), with where each failure was seen, plus extra pack IDs you pass. Reads the pack list of the repository; changes nothing. Returns the pack_token that repair_damaged_packs needs, whether a repair is allowed now, and the latest repair (last_repair)."),
+		func(ctx context.Context, c caller, in FindPacksIn) (*infra.DamagedPacks, error) {
+			return inf.FindDamagedPacks(ctx, in.RepoID, in.PackIDs)
+		})
 	addTool(r, read("propose_app_backup_plan", "Propose app backup plan", "Shows what create_app_backup_plan would set up for an app: every item it can back up with its current size (files below the path, counted for up to 30 s in total) (compose directory with .env, Easypanel settings, volumes and bind mounts, with a default choice; cache and temporary data are off by default), the dump directory, the hook that dumps the databases before each backup, and data that cannot be backed up from here. Changes nothing."),
 		func(ctx context.Context, c caller, in AppIn) (*infra.AppPlan, error) {
 			p, err := inf.ProposeAppPlan(ctx, in.AppID)
@@ -454,6 +459,31 @@ func registerConceptTools(r *registrar) {
 		},
 		Execute: func(ctx context.Context, c caller, in RemoveLocksIn) (int64, any, error) {
 			res, err := inf.RemoveRepoLocks(ctx, in.RepoID, in.LockToken, c.actor())
+			if err != nil {
+				return 0, nil, err
+			}
+			return 0, res, nil
+		},
+	})
+
+	addRestricted(r, restrictedSpec[RepairPacksIn]{
+		toolSpec: toolSpec{Name: "repair_damaged_packs", Title: "Repair damaged packs", Scope: mcpauth.ScopeReposManage, Destructive: true,
+			Description: "Runs restic repair packs for the packs that find_damaged_packs lists: whatever can still be read is copied into new packs, the damaged packs are removed from the repository, and then every plan of the repository is backed up again so the data that could not be read is uploaded again. Data of old snapshots that no longer exists on the server stays lost (it was unreadable anyway). Pass the pack_token (and the same pack_ids) from find_damaged_packs. Runs in the background; follow it with find_damaged_packs (last_repair)."},
+		Preview: func(ctx context.Context, in RepairPacksIn) (string, any, error) {
+			d, err := inf.FindDamagedPacks(ctx, in.RepoID, in.PackIDs)
+			if err != nil {
+				return "", nil, err
+			}
+			if in.PackToken == "" || d.Token != in.PackToken {
+				return "", nil, errors.New("the damaged packs changed since they were shown; call find_damaged_packs again")
+			}
+			if !d.CanRepair {
+				return "", nil, errors.New(d.Reason)
+			}
+			return fmt.Sprintf("Repair %d unreadable pack(s) of repository %s and back up its %d plan(s) again", len(d.Packs), in.RepoID, len(d.Plans)), d, nil
+		},
+		Execute: func(ctx context.Context, c caller, in RepairPacksIn) (int64, any, error) {
+			res, err := inf.RepairDamagedPacks(ctx, in.RepoID, in.PackIDs, in.PackToken, c.actor())
 			if err != nil {
 				return 0, nil, err
 			}

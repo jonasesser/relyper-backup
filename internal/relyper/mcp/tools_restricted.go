@@ -48,6 +48,19 @@ type RepoRefIn struct {
 }
 
 // RemoveLocksIn selects the locks to remove (relyper #101).
+// RepairPacksIn: relyper #107.
+type RepairPacksIn struct {
+	ApprovalField
+	RepoID    string   `json:"repo_id"`
+	PackIDs   []string `json:"pack_ids,omitempty" jsonschema:"extra pack IDs or prefixes (8 to 64 hex characters), the same as given to find_damaged_packs"`
+	PackToken string   `json:"pack_token" jsonschema:"the pack_token returned by find_damaged_packs"`
+}
+
+type FindPacksIn struct {
+	RepoID  string   `json:"repo_id" jsonschema:"repository ID"`
+	PackIDs []string `json:"pack_ids,omitempty" jsonschema:"extra pack IDs or prefixes (8 to 64 hex characters), e.g. from the output of a check"`
+}
+
 type RemoveLocksIn struct {
 	ApprovalField
 	RepoID    string `json:"repo_id"`
