@@ -496,7 +496,8 @@ func (s *Service) WriteInventory(ctx context.Context) error {
 					_ = os.Remove(filepath.Join(appsDir, e.Name()))
 				}
 			}
-		}		// relyper #105: where Git checkouts in bind mounts come from.
+		}
+		// relyper #105: where Git checkouts in bind mounts come from.
 		if err := writeGitSources(ctx, inv, dir); err != nil {
 			return err
 		}
