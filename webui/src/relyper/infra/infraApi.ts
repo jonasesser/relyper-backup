@@ -217,6 +217,8 @@ export type PlanItem = {
   selected: boolean;
   required?: boolean;
   note?: string;
+  // relyper #104: files below the path, counted when the plan is proposed.
+  size?: { bytes: number; files: number; complete: boolean };
 };
 
 export type VerifyResult = {

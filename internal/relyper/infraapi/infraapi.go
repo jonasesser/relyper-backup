@@ -143,6 +143,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		})
 	case !get && route == "plan/propose":
 		p, err := h.Infra.ProposeAppPlan(ctx, b.App)
+		if err == nil {
+			h.Infra.MeasurePlanItems(ctx, p) // relyper #104
+		}
 		respond(w, p, err)
 	case !get && route == "plan/create":
 		p, err := h.Infra.CreateAppPlan(ctx, infra.CreateAppPlanRequest{AppID: b.App, RepoID: b.Repo, PlanID: b.PlanID, Paths: b.Paths}, user(r))

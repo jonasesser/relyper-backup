@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	v1 "github.com/garethgeorge/backrest/gen/go/v1"
 	"github.com/garethgeorge/backrest/internal/relyper/dbdump"
@@ -58,6 +59,35 @@ type PlanItem struct {
 	// one is not in Paths, a left out one is excluded.
 	Auto bool   `json:"auto,omitempty"`
 	Note string `json:"note,omitempty"`
+	// Size of the files below Path as seen from Relyper Backup (relyper
+	// #104), set by MeasurePlanItems; Complete is false when counting was
+	// cut short or a folder could not be read.
+	Size *SizeEstimate `json:"size,omitempty"`
+}
+
+// measureTotal bounds the time MeasurePlanItems spends on all items.
+const measureTotal = 30 * time.Second
+
+// MeasurePlanItems counts the size of every item of a proposal, so the user
+// sees how much data a path holds before choosing it (relyper #104).
+func (s *Service) MeasurePlanItems(ctx context.Context, p *AppPlan) {
+	stop := time.Now().Add(measureTotal)
+	for i := range p.Items {
+		it := &p.Items[i]
+		if it.Kind == "inventory" || it.Kind == "dumps" {
+			continue
+		}
+		left := time.Until(stop)
+		if left <= 0 {
+			break
+		}
+		limit := measureTotal / 3
+		if left < limit {
+			limit = left
+		}
+		est := measure(ctx, []string{it.Path}, nil, limit)
+		it.Size = &est
+	}
 }
 
 var planIDRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$`)

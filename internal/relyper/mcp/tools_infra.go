@@ -171,9 +171,13 @@ func registerInfraTools(r *registrar) {
 		func(ctx context.Context, c caller, in RepoIDIn) (*infra.RepoLocks, error) {
 			return inf.RepoLocks(ctx, in.RepoID)
 		})
-	addTool(r, read("propose_app_backup_plan", "Propose app backup plan", "Shows what create_app_backup_plan would set up for an app: every item it can back up (compose directory with .env, Easypanel settings, volumes and bind mounts, with a default choice; cache and temporary data are off by default), the dump directory, the hook that dumps the databases before each backup, and data that cannot be backed up from here. Changes nothing."),
+	addTool(r, read("propose_app_backup_plan", "Propose app backup plan", "Shows what create_app_backup_plan would set up for an app: every item it can back up with its current size (files below the path, counted for up to 30 s in total) (compose directory with .env, Easypanel settings, volumes and bind mounts, with a default choice; cache and temporary data are off by default), the dump directory, the hook that dumps the databases before each backup, and data that cannot be backed up from here. Changes nothing."),
 		func(ctx context.Context, c caller, in AppIn) (*infra.AppPlan, error) {
-			return inf.ProposeAppPlan(ctx, in.AppID)
+			p, err := inf.ProposeAppPlan(ctx, in.AppID)
+			if err == nil {
+				inf.MeasurePlanItems(ctx, p) // relyper #104
+			}
+			return p, err
 		})
 
 	addTool(r, toolSpec{Name: "set_app_tags", Title: "Set app tags", Scope: mcpauth.ScopePlansManage,

@@ -358,6 +358,18 @@ const CreatePlanForm = ({
                 <Code fontSize="xs" wordBreak="break-all">
                   {it.path}
                 </Code>
+                {it.size && (
+                  <Text
+                    fontSize="xs"
+                    color="fg.muted"
+                    data-testid={`plan-item-size-${it.path}`}
+                  >
+                    {it.size.complete ? "" : "at least "}
+                    {formatBytes(it.size.bytes)} in{" "}
+                    {it.size.files.toLocaleString()} files
+                    {it.size.complete ? "" : " (counting stopped early)"}
+                  </Text>
+                )}
                 {it.note && (
                   <Text fontSize="xs" color="fg.muted">
                     {it.note}
