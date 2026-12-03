@@ -57,6 +57,39 @@ export type AppCoverage = {
   skipped_databases?: string[];
   // Volumes and bind mounts marked so ("<service>|<item name>").
   skipped_items?: string[];
+  // Where the app comes from: Git checkout or images (#106).
+  source?: AppSource;
+};
+
+// relyper #106: where an app comes from.
+export type GitSource = {
+  service?: string;
+  path: string;
+  url?: string;
+  branch?: string;
+  commit?: string;
+  subject?: string;
+  author?: string;
+  commit_time?: string;
+  updated_at?: string;
+};
+
+export type ImageSource = {
+  service: string;
+  image: string;
+  name: string;
+  tag?: string;
+  digest?: string;
+  id?: string;
+  created?: string;
+  // Built on this host by Easypanel; in no registry.
+  built?: boolean;
+};
+
+export type AppSource = {
+  origin: "git" | "built" | "image";
+  git?: GitSource[];
+  images?: ImageSource[];
 };
 
 export type DatabaseLink = {
@@ -489,6 +522,7 @@ export type RecoveryGuide = {
   steps: GuideStep[];
   notes?: string[];
   databases?: GuideDatabase[];
+  source?: AppSource;
 };
 
 export type PlanUsage = {

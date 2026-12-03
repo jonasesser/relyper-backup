@@ -345,6 +345,26 @@ func (c *Client) InspectContainer(ctx context.Context, id string) (*ContainerDet
 	return &d, nil
 }
 
+// ImageDetails is the part of /images/{id}/json that tells where an image
+// comes from (relyper #106).
+type ImageDetails struct {
+	ID          string   `json:"Id"`
+	RepoTags    []string `json:"RepoTags"`
+	RepoDigests []string `json:"RepoDigests"`
+	Created     string   `json:"Created"`
+}
+
+// InspectImage returns the tags, registry digests and build time of a
+// local image. id is an image ID ("sha256:<hex>" or the hex alone).
+func (c *Client) InspectImage(ctx context.Context, id string) (*ImageDetails, error) {
+	var d ImageDetails
+	err := c.do(ctx, http.MethodGet, "/images/"+url.PathEscape(strings.TrimPrefix(id, "sha256:"))+"/json", nil, nil, &d)
+	if err != nil {
+		return nil, err
+	}
+	return &d, nil
+}
+
 // Volume is a named volume.
 type Volume struct {
 	Name       string            `json:"Name"`

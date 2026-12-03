@@ -49,6 +49,9 @@ func (f *fakeDocker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			{"Id": "pg-id", "Image": "postgres:16-alpine", "State": "running", "Labels": map[string]string{}},
 			{"Id": "web-id", "Image": "nginx:latest", "State": "running", "Labels": map[string]string{}},
 		})
+	case "GET /images/0123ef45/json":
+		_ = json.NewEncoder(w).Encode(map[string]any{"Id": "sha256:0123ef45", "RepoDigests": []string{"postgres@sha256:1"},
+			"Config": map[string]any{"Env": []string{"API_KEY=abc", "PATH=/bin"}}})
 	case "GET /services":
 		_ = json.NewEncoder(w).Encode([]map[string]any{{"Spec": map[string]any{"TaskTemplate": map[string]any{"ContainerSpec": map[string]any{"Env": []string{"API_KEY=abc"}}}}}})
 	case "POST /containers/pg/exec", "POST /containers/v1/exec":
@@ -112,7 +115,7 @@ func pgPolicy(t *testing.T) dbdump.ExecPolicy {
 
 func TestReadsAreRedacted(t *testing.T) {
 	srv, _ := setup(t, Config{})
-	for _, path := range []string{"/containers/pg/json", "/v1.44/containers/pg/json", "/services"} {
+	for _, path := range []string{"/containers/pg/json", "/v1.44/containers/pg/json", "/services", "/images/0123ef45/json"} {
 		code, body := do(t, srv, "GET", path, nil)
 		if code != 200 {
 			t.Fatalf("%s: %d %s", path, code, body)

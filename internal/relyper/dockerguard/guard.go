@@ -225,7 +225,9 @@ func (g *Guard) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	for _, p := range [][]string{{"containers", "*", "json"}, {"services"}, {"tasks"}} {
+	// relyper #106: images/<id>/json tells the registry digest and build
+	// time of an app's image; its environment defaults are redacted too.
+	for _, p := range [][]string{{"containers", "*", "json"}, {"services"}, {"tasks"}, {"images", "*", "json"}} {
 		if _, ok := try(http.MethodGet, p...); ok {
 			g.forward(w, r, redactEnv)
 			return

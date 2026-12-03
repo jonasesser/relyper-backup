@@ -69,7 +69,7 @@ session (JWT) is never accepted on `/mcp`.
 
 | Scope | Tools |
 |---|---|
-| `status:read` | get_system_overview, get_backup_status, list_repositories, get_repository_status, list_backup_plans, get_backup_plan, list_snapshots, get_snapshot_details, list_backup_operations, get_backup_operation, get_backup_errors, get_storage_usage, validate_backup_configuration, create_backup_recommendations, get_approval_request, discover_apps, list_docker_containers, list_docker_services, list_docker_volumes, list_easypanel_projects, list_detected_databases, get_backup_coverage, get_recovery_readiness, get_disaster_recovery_status, get_recovery_report, get_app_recovery_guide, get_verification_results, list_restore_tests, list_repository_locks, propose_app_backup_plan, propose_backup_setup |
+| `status:read` | get_system_overview, get_backup_status, list_repositories, get_repository_status, list_backup_plans, get_backup_plan, list_snapshots, get_snapshot_details, list_backup_operations, get_backup_operation, get_backup_errors, get_storage_usage, validate_backup_configuration, create_backup_recommendations, get_approval_request, discover_apps, get_app_sources, list_docker_containers, list_docker_services, list_docker_volumes, list_easypanel_projects, list_detected_databases, get_backup_coverage, get_recovery_readiness, get_disaster_recovery_status, get_recovery_report, get_app_recovery_guide, get_verification_results, list_restore_tests, list_repository_locks, propose_app_backup_plan, propose_backup_setup |
 | `contents:browse` | list_snapshot_files (names only, never file contents) |
 | `repos:manage` | create_repository, update_repository, test_repository_connection, create_sftp_key, scan_sftp_host_keys, test_sftp_connection, trust_sftp_host_key (approval), remove_repository_locks (approval) |
 | `plans:manage` | set_app_tags, set_no_backup_wanted, pin_snapshot (pin only; unpinning is web UI only), create_app_backup_plan, create_backup_setup, create_backup_plan, update_backup_plan, enable_backup_plan, disable_backup_plan, delete_backup_plan (approval) |
@@ -103,7 +103,9 @@ For Docker apps (needs the Docker connection from `DEPLOYMENT.md`):
 
 1. `discover_apps` – containers grouped into apps (Compose project, Swarm
    stack, Easypanel project or single container) with volumes, bind mounts
-   and detected databases.
+   and detected databases. `get_app_sources` tells where each app comes
+   from: its Git repository (URL without credentials, branch, commit) or
+   the images of its services (tag, registry digest, build date).
 2. `get_backup_coverage` – per app and data item: protected, stale, failing,
    not in a snapshot yet, unprotected, not reachable. It is based on
    completed snapshots, not on the configuration alone.

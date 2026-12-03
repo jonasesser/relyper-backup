@@ -44,6 +44,7 @@ import { Markdown } from "./Markdown";
 import { StorageUsage } from "./StorageUsage";
 import { GuardOutdatedBadge } from "./GuardOutdated";
 import { formatBytes } from "./format";
+import { AppSourceView } from "./AppSource";
 
 export const stateColor: Record<string, string> = {
   protected: "green",
@@ -708,6 +709,7 @@ const AppCard = ({
             Apps: {app.members!.join(", ")}
           </Text>
         )}
+        {!isGroup && <AppSourceView source={app.source} />}
         {matches.length > 0 && (
           <Text fontSize="xs" data-testid="search-matches">
             <Text as="span" color="fg.muted">

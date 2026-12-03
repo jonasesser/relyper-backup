@@ -95,6 +95,9 @@ type AppCoverage struct {
 	DatabaseLinks []AppDatabaseLink `json:"database_links,omitempty"`
 	// OldTasks are containers of earlier Swarm tasks: history, not backed up.
 	OldTasks []discovery.OldTask `json:"old_tasks,omitempty"`
+	// Source is where the app comes from: its Git repository and commit,
+	// or the images of its services (relyper #106).
+	Source *discovery.AppSource `json:"source,omitempty"`
 	// Skipped: the app is marked "no backup wanted"; SkippedDatabases lists
 	// the databases marked so, SkippedItems other items of a service
 	// (volumes, bind mounts), both as "<service>|<item name>".
@@ -319,7 +322,7 @@ func (s *Service) Coverage(ctx context.Context) (*CoverageReport, error) {
 		return nil, err
 	}
 	for _, app := range inv.Apps {
-		ac := AppCoverage{App: app.ID, Name: app.Name, Kind: app.Kind, Notes: app.Notes, Project: app.Project, Tags: app.Tags, Members: app.Members, OldTasks: app.OldTasks}
+		ac := AppCoverage{App: app.ID, Name: app.Name, Kind: app.Kind, Notes: app.Notes, Project: app.Project, Tags: app.Tags, Members: app.Members, OldTasks: app.OldTasks, Source: app.Source()}
 		for _, svc := range app.Services {
 			for _, l := range svc.DatabaseLinks {
 				if l.App != "" && slices.Contains(app.Members, l.App) {

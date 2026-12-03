@@ -8,6 +8,16 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
 
 ### Added
 
+- Every app shows where it comes from: the Git repository (URL without
+  credentials, branch, commit with date and subject) it is built from, or
+  the images of its services (tag, registry digest, build date; "built
+  here" for images Easypanel builds on the host). On the app card, in the
+  restore panel, in the disaster recovery report per app, in the app
+  definitions in `_inventory/apps/` and over MCP (`discover_apps`, new
+  `get_app_sources`, `get_app_recovery_guide`). Git data is read from
+  `.git` without running git. Registry digests need the docker-guard of
+  this version (it now allows reading `/images/<id>/json`); an older guard
+  gives the image ID only. (#106)
 - "No backup wanted" can be set on a single volume or bind mount of a
   service (Infrastructure page and MCP `set_no_backup_wanted`), not only on
   a whole app or database. Anonymous volumes get a new name when the

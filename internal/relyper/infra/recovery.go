@@ -238,6 +238,9 @@ type RecoveryGuide struct {
 	Order   []string    `json:"order"`
 	Steps   []GuideStep `json:"steps"`
 	Notes   []string    `json:"notes,omitempty"`
+	// Source is where the app comes from: Git repository and commit, or
+	// the images of its services (relyper #106).
+	Source *discovery.AppSource `json:"source,omitempty"`
 	// Databases are the databases in the app's dumps (from the staged
 	// snapshot, else from the last dump); the guide can be limited to some.
 	Databases []GuideDatabase `json:"databases,omitempty"`
@@ -287,7 +290,7 @@ func (s *Service) AppRecoveryGuideFor(ctx context.Context, appID, staging string
 	} else {
 		staging = "<staging>"
 	}
-	g := &RecoveryGuide{App: appID, Staging: staging, Order: RestoreOrder(app)}
+	g := &RecoveryGuide{App: appID, Staging: staging, Order: RestoreOrder(app), Source: app.Source()}
 	if cfg, err := s.cfg(); err == nil {
 		if p := s.appPlan(cfg, app); p != nil {
 			g.Plan = p.Id
@@ -438,6 +441,10 @@ func (s *Service) AppRecoveryGuideFor(ctx context.Context, appID, staging string
 		Title:  "Check the app",
 		Detail: "Open the app and check recent data. Then run a backup and a database verification on the Infrastructure page so the coverage shows the restored state.",
 	})
+	// relyper #106: where the code or image comes from, for a redeploy.
+	for _, l := range sourceLines(g.Source) {
+		g.Notes = append(g.Notes, "Source: "+l)
+	}
 	if swarm {
 		g.Notes = append(g.Notes, "Swarm: replica counts are set to 1 above; use the counts of your deployment.")
 	}

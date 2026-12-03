@@ -97,6 +97,10 @@ type App struct {
 	ConfigDirs []DeploymentFile `json:"config_dirs,omitempty"`
 	// Notes are facts worth knowing (assumptions, data on other nodes).
 	Notes []string `json:"notes,omitempty"`
+	// Git lists the Git checkouts the app is built from (relyper #106):
+	// Easypanel services deployed from Git, compose directories in a
+	// checkout. Without one the app runs the images of its services.
+	Git []GitSource `json:"git,omitempty"`
 	// OldTasks are leftover containers of earlier Swarm tasks (previous
 	// deployments, restarts). They are history, not backup targets: their
 	// volumes belong to the service and are covered through it.
@@ -114,10 +118,17 @@ type OldTask struct {
 
 // Service is one container (or Swarm service) of an app.
 type Service struct {
-	Name         string    `json:"name"`
-	Container    string    `json:"container,omitempty"` // current container name, empty if none on this node
-	ContainerID  string    `json:"container_id,omitempty"`
-	Image        string    `json:"image"`
+	Name        string `json:"name"`
+	Container   string `json:"container,omitempty"` // current container name, empty if none on this node
+	ContainerID string `json:"container_id,omitempty"`
+	Image       string `json:"image"`
+	// ImageID is the local image the container runs; ImageDigest the
+	// registry digest (repo@sha256:…) to pull exactly that image again,
+	// empty for images built on this host; ImageCreated when the image was
+	// built (relyper #106).
+	ImageID      string    `json:"image_id,omitempty"`
+	ImageDigest  string    `json:"image_digest,omitempty"`
+	ImageCreated string    `json:"image_created,omitempty"`
 	State        string    `json:"state"` // running, exited, …; "stopped" for a Swarm service without a running task, "remote" for one that runs on another node
 	SwarmService string    `json:"swarm_service,omitempty"`
 	Data         []Data    `json:"data,omitempty"`
@@ -309,6 +320,8 @@ func Discover(ctx context.Context, c *docker.Client, opt Options) *Inventory {
 	inv.Apps, inv.Docker.Easypanel = Build(containers, services, opt)
 	inv.Docker.EasypanelConfig = EasypanelConfig(containers, opt)
 	findSQLite(inv.Apps)
+	findImages(ctx, c, inv.Apps)
+	findGit(inv)
 	return inv
 }
 
@@ -349,7 +362,7 @@ func Build(containers []docker.ContainerSummary, services []docker.Service, opt 
 				a.OldTasks = append(a.OldTasks, OldTask{Service: "easypanel", Container: c.Name(), Image: c.Image, State: c.State, Status: c.Status})
 				continue
 			}
-			a.Services = append(a.Services, Service{Name: "easypanel", Container: c.Name(), ContainerID: c.ID, Image: c.Image, State: c.State,
+			a.Services = append(a.Services, Service{Name: "easypanel", Container: c.Name(), ContainerID: c.ID, Image: c.Image, State: c.State, ImageID: c.ImageID, ImageDigest: refDigest(c.Image),
 				SwarmService: c.Labels["com.docker.swarm.service.name"]})
 			continue
 		}
@@ -364,7 +377,7 @@ func Build(containers []docker.ContainerSummary, services []docker.Service, opt 
 		}
 		svc := Service{
 			Name: c.Name(), Container: c.Name(), ContainerID: c.ID, Image: c.Image, State: c.State,
-			SwarmService: c.Labels["com.docker.swarm.service.name"],
+			SwarmService: c.Labels["com.docker.swarm.service.name"], ImageID: c.ImageID, ImageDigest: refDigest(c.Image),
 		}
 		svc.Database = detectDatabase(c.Image)
 		if svc.Database == nil {
@@ -451,7 +464,7 @@ func Build(containers []docker.ContainerSummary, services []docker.Service, opt 
 		img := s.Spec.TaskTemplate.ContainerSpec.Image
 		state := swarmState(s, opt)
 		rs := Service{
-			Name: svcName, Image: img, State: state, SwarmService: name,
+			Name: svcName, Image: img, State: state, SwarmService: name, ImageDigest: refDigest(img),
 			Database: detectDatabase(img), Labels: safeLabels(s.Spec.Labels), Domains: domains(s.Spec.Labels),
 			RestartPolicy: s.Spec.TaskTemplate.RestartPolicy.Condition,
 			MemoryLimit:   s.Spec.TaskTemplate.Resources.Limits.MemoryBytes,
@@ -716,6 +729,16 @@ func merge(id, name, kind string, members []*App, prefix bool) *App {
 		}
 		for _, n := range a.Notes {
 			out.Notes = appendOnce(out.Notes, n)
+		}
+		for _, g := range a.Git {
+			if prefix {
+				if g.Service != "" {
+					g.Service = a.Name + "." + g.Service
+				} else {
+					g.Service = a.Name
+				}
+			}
+			out.Git = append(out.Git, g)
 		}
 	}
 	return out

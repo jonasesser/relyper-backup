@@ -279,6 +279,13 @@ func (s *Service) RecoveryReport(ctx context.Context) (string, error) {
 				w("| %s | `%s` | %s | %s | %s | %s | %s | %s |\n", svc.Name, svc.Image, db, strings.Join(svc.Networks, ", "),
 					strings.Join(svc.Ports, ", "), strings.Join(svc.Domains, ", "), svc.RestartPolicy, strings.Join(svc.DependsOn, ", "))
 			}
+			// relyper #106: where the app comes from (Git or image).
+			if lines := sourceLines(app.Source()); len(lines) > 0 {
+				w("\nSource:\n\n")
+				for _, l := range lines {
+					w("- %s\n", l)
+				}
+			}
 			w("\nRestore order (start): %s.\n\n", strings.Join(RestoreOrder(app), " → "))
 			for _, f := range app.Deployment {
 				w("- Deployment definition: `%s`\n", f.HostPath)
@@ -438,9 +445,9 @@ func writeLostServerSteps(w func(string, ...any), rd *ReadinessReport, inv *disc
 		list(otherApps)
 	}
 	if inv.Docker.Easypanel {
-		step("**Start Easypanel** (`docker service scale easypanel=1`) and deploy the services from the panel, databases first.")
+		step("**Start Easypanel** (`docker service scale easypanel=1`) and deploy the services from the panel, databases first. Each app's source (Git repository, branch and commit, or image digest) is listed under Applications below.")
 	} else {
-		step("**Start the apps** from their compose files or definitions (in `_inventory/apps/`), databases first.")
+		step("**Start the apps** from their compose files or definitions (in `_inventory/apps/`), databases first. Each app's source (Git repository, branch and commit, or image digest) is listed under Applications below.")
 	}
 	step("**Load the database dumps** with `sh restore-databases.sh` from each restored app snapshot (it checks checksums and asks before replacing a database). SQLite databases come back with their volume; the script can also copy their consistent copy back (app stopped).")
 	step("**DNS**: point the domains at the new server.")

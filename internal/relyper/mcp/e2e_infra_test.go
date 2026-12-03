@@ -79,6 +79,10 @@ func TestE2EInfra(t *testing.T) {
 	if !strings.Contains(toJSON(inv), `"compose:e2eshop"`) {
 		t.Fatalf("app not discovered: %s", toJSON(inv))
 	}
+	// relyper #106: the shop runs registry images, not code from Git.
+	if srcs := toJSON(mustCall(t, s, "get_app_sources", map[string]any{"app_id": "compose:e2eshop"})); !strings.Contains(srcs, `"origin":"image"`) || !strings.Contains(srcs, `"image":"postgres`) {
+		t.Fatalf("app sources: %s", srcs)
+	}
 	cov := mustCall(t, s, "get_backup_coverage", nil)
 	if app := findApp(cov, "compose:e2eshop"); app == nil || app["state"] != "unprotected" {
 		t.Fatalf("coverage before plan: %v", app)

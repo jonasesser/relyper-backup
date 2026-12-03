@@ -9,6 +9,7 @@ import { Badge, Box, Code, Flex, Stack, Text } from "@chakra-ui/react";
 import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { RecoveryGuide, StageResult, infraApi } from "./infraApi";
+import { AppSourceView } from "./AppSource";
 
 const errMsg = (e: any) => e?.message || String(e);
 
@@ -141,11 +142,14 @@ export const RecoveryPanel = ({ app }: { app: string }) => {
               )}
             </Box>
           ))}
-          {(guide.notes || []).map((n) => (
-            <Text key={n} color="orange.500">
-              {n}
-            </Text>
-          ))}
+          <AppSourceView source={guide.source} />
+          {(guide.notes || [])
+            .filter((n) => !n.startsWith("Source: "))
+            .map((n) => (
+              <Text key={n} color="orange.500">
+                {n}
+              </Text>
+            ))}
         </Stack>
       )}
     </Stack>
