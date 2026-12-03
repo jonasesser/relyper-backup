@@ -332,6 +332,7 @@ func (s *Service) RecoveryReport(ctx context.Context) (string, error) {
 	w("- The host paths listed for each app must exist again (bind mounts) or the named volumes must be recreated before data is copied in.\n\n")
 	w("## Secrets\n\n")
 	w("Each app's definition (services, images, ports, domains, mounts, resources) is also stored as JSON in `_inventory/apps/` next to this report, without environment values. ")
+	w("Git checkouts found in bind mounts are listed in `_inventory/git-sources.json` (path, remote URL without credentials, branch, commit), so data left out of the backup because it comes from Git can be cloned again. ")
 	w("Docker secrets, Swarm configs and environment variables of the containers are not exported by Docker and are only in the backup if they are in the compose directory (`.env`) or the Easypanel settings. ")
 	w("Keep database passwords, API keys and the repository passwords in a password manager outside this server. Without them the backups cannot be decrypted or the apps cannot start.\n\n")
 	w("## Bootstrap without Relyper Backup\n\n")
