@@ -21,6 +21,20 @@ the same time.
 - Commit straight to `main` unless asked otherwise.
 - Before committing: `git fetch origin` and rebase onto `origin/main`.
 
+## Public repository
+
+This repository and its issues, pull requests and commit history are public.
+
+- Never put real host names, IP addresses, storage accounts (e.g. Storage Box
+  user names), customer names, e-mail addresses, prices, contracts or
+  credentials into code, docs, tests, issues, PRs or commit messages.
+- Use neutral placeholders instead: `backup.example.com`, `u123456`,
+  `203.0.113.10`, `customer-a`, `<password>`.
+- Logs, screenshots and command output from real servers go into issues only
+  after removing such details. Test with demo data where possible.
+- Business details (pricing, real customers, the owner's own servers) belong
+  in private notes, not in this repository.
+
 ## Upstream
 
 - Add, don't edit: new code goes into `internal/relyper/`, `proto/relyper/`,
