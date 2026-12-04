@@ -305,7 +305,7 @@ The wizard should provide:
 
 ### Initial SFTP use case
 
-The first real-world deployment will use an existing Host Europe hosting account providing approximately 371 GB of available external storage.
+The first real-world deployment will use an existing SFTP/FTP hosting account as external storage.
 Support:
 
 * SSH public key authentication
