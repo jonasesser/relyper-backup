@@ -247,7 +247,7 @@ const Setup = ({ status }: { status?: Record<string, any> }) => {
         "Customer portal",
         status.portalRequested
           ? "needs Relyper Identity sign-in (RELYPER_OIDC_*)"
-          : "set RELYPER_PORTAL=1",
+          : "switched off (RELYPER_PORTAL=0)",
       )}
       {row(
         !!status.email,

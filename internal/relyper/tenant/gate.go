@@ -18,7 +18,9 @@ type PortalConfig struct {
 }
 
 // PortalConfigFromEnv reads RELYPER_PORTAL, RELYPER_TENANT_CLAIM,
-// RELYPER_CUSTOMER_ROLE and RELYPER_CUSTOMER_ADMIN_ROLE.
+// RELYPER_CUSTOMER_ROLE and RELYPER_CUSTOMER_ADMIN_ROLE. The portal is on
+// unless RELYPER_PORTAL is 0/false/no/off; it still needs Relyper Identity
+// sign-in, and only customers of a configured tenant get in.
 func PortalConfigFromEnv(getenv func(string) string) PortalConfig {
 	if getenv == nil {
 		getenv = os.Getenv
@@ -31,7 +33,7 @@ func PortalConfigFromEnv(getenv func(string) string) PortalConfig {
 	}
 	on := strings.ToLower(strings.TrimSpace(getenv("RELYPER_PORTAL")))
 	return PortalConfig{
-		Enabled:   on == "1" || on == "true" || on == "yes",
+		Enabled:   on != "0" && on != "false" && on != "no" && on != "off",
 		Claim:     v("RELYPER_TENANT_CLAIM", "tenant"),
 		Role:      v("RELYPER_CUSTOMER_ROLE", "backup_customer"),
 		AdminRole: v("RELYPER_CUSTOMER_ADMIN_ROLE", "backup_customer_admin"),

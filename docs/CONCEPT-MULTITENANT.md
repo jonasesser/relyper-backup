@@ -71,7 +71,7 @@ issues roles and a tenant claim.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `RELYPER_PORTAL` | off | `1` switches the portal on. |
+| `RELYPER_PORTAL` | on | `0` switches the portal off. |
 | `RELYPER_TENANT_CLAIM` | `tenant` | Claim with the tenant. A string, or an object with `id` / `slug`. |
 | `RELYPER_CUSTOMER_ROLE` | `backup_customer` | May view the tenant's backups. |
 | `RELYPER_CUSTOMER_ADMIN_ROLE` | `backup_customer_admin` | Also manages notifications, own storage, recovery kits, restores. |

@@ -44,7 +44,7 @@ the operator.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `RELYPER_PORTAL` | off | `1` switches the customer portal on. |
+| `RELYPER_PORTAL` | on | `0` switches the customer portal off. It is only reachable with Relyper Identity sign-in, and only customers of a tenant configured on the Customers page get in. |
 | `RELYPER_TENANT_CLAIM` | `tenant` | Claim in the ID token with the tenant. |
 | `RELYPER_CUSTOMER_ROLE` | `backup_customer` | View role. |
 | `RELYPER_CUSTOMER_ADMIN_ROLE` | `backup_customer_admin` | Admin role. |

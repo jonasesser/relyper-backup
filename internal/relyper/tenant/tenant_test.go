@@ -147,3 +147,24 @@ func TestGate(t *testing.T) {
 		t.Fatal("removed external id accepted")
 	}
 }
+
+func TestPortalOnByDefault(t *testing.T) {
+	env := func(v string) func(string) string {
+		return func(k string) string {
+			if k == "RELYPER_PORTAL" {
+				return v
+			}
+			return ""
+		}
+	}
+	for _, v := range []string{"", "1", "true", "yes", "on"} {
+		if !PortalConfigFromEnv(env(v)).Enabled {
+			t.Errorf("RELYPER_PORTAL=%q: portal should be on", v)
+		}
+	}
+	for _, v := range []string{"0", "false", "no", "off", "OFF"} {
+		if PortalConfigFromEnv(env(v)).Enabled {
+			t.Errorf("RELYPER_PORTAL=%q: portal should be off", v)
+		}
+	}
+}
