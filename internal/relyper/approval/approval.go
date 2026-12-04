@@ -30,6 +30,10 @@ const (
 	StatusDenied   Status = "denied"
 	StatusUsed     Status = "used"
 	StatusExpired  Status = "expired"
+	// relyper #108: a request that started when it was approved runs, then
+	// ends as used or failed.
+	StatusRunning Status = "running"
+	StatusFailed  Status = "failed"
 )
 
 // DefaultTTL is how long a request waits for a decision, and how long an
@@ -56,6 +60,8 @@ type Request struct {
 	DenyReason  string    `json:"denyReason,omitempty"`
 	ExecutedAt  time.Time `json:"executedAt,omitzero"`
 	OperationID int64     `json:"operationId,omitempty"`
+	// Error of a request that failed when it ran on approval.
+	Error string `json:"error,omitempty"`
 }
 
 // Errors returned by Consume. Their texts are shown to the MCP client.
@@ -78,6 +84,23 @@ type Store struct {
 	// OnChange is called (without the lock held) after a request was created
 	// or changed, e.g. to wake up the UI.
 	OnChange func()
+	// runners execute an approved request right away (relyper #108); runs
+	// keep their results for the client's later call.
+	runners map[string]Runner
+	runs    map[string]*Execution
+}
+
+// Runner executes the operation of an approved request. It is kept in
+// memory with the request; after a restart the client has to call again.
+type Runner func() (opID int64, result any, err error)
+
+// Execution is the outcome of a request that was executed when it was
+// approved.
+type Execution struct {
+	Done        bool
+	OperationID int64
+	Result      any
+	Err         error
 }
 
 // NewStore returns an empty store.
@@ -109,7 +132,14 @@ func (s *Store) expireLocked() {
 	}
 	// keep finished requests for a day so the UI can show them
 	s.requests = slices.DeleteFunc(s.requests, func(r *Request) bool {
-		return r.Status != StatusPending && r.Status != StatusApproved && now.Sub(r.ExpiresAt) > 24*time.Hour
+		gone := r.Status != StatusPending && r.Status != StatusApproved && now.Sub(r.ExpiresAt) > 24*time.Hour
+		if gone || r.Status == StatusExpired || r.Status == StatusDenied {
+			delete(s.runners, r.ID)
+		}
+		if gone {
+			delete(s.runs, r.ID)
+		}
+		return gone
 	})
 }
 
@@ -200,6 +230,37 @@ func (s *Store) PendingCount() int {
 	return n
 }
 
+// SetRunner registers how request id is executed as soon as it is approved
+// (relyper #108). Without a runner the client executes it with its next
+// call, as before.
+func (s *Store) SetRunner(id string, run Runner) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.runners == nil {
+		s.runners = map[string]Runner{}
+	}
+	s.runners[id] = run
+}
+
+// Executed returns the execution of a request that ran when it was
+// approved, after checking that the caller is the one that asked for it
+// with the same tool and parameters.
+func (s *Store) Executed(id, tool, paramsHash, tokenID string) (*Request, *Execution, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e := s.runs[id]
+	if e == nil {
+		return nil, nil, false
+	}
+	for _, r := range s.requests {
+		if r.ID == id && r.TokenID == tokenID && r.Tool == tool && r.ParamsHash == paramsHash {
+			c, ec := *r, *e
+			return &c, &ec, true
+		}
+	}
+	return nil, nil, false
+}
+
 // Decide approves or denies a pending request. user is the signed-in web UI
 // user; MCP tokens can never reach this method.
 func (s *Store) Decide(id string, approve bool, user, reason string) (*Request, error) {
@@ -221,17 +282,47 @@ func (s *Store) Decide(id string, approve bool, user, reason string) (*Request, 
 	}
 	now := s.now()
 	r.DecidedBy, r.DecidedAt = user, now
+	var run Runner
 	if approve {
 		r.Status = StatusApproved
 		// the client gets the full TTL from the decision to execute
 		r.ExpiresAt = now.Add(s.ttl)
+		if run = s.runners[id]; run != nil {
+			// relyper #108: run it now instead of waiting for the client.
+			r.Status = StatusRunning
+			r.ExecutedAt = now
+			if s.runs == nil {
+				s.runs = map[string]*Execution{}
+			}
+			s.runs[id] = &Execution{}
+		}
 	} else {
 		r.Status = StatusDenied
 		r.DenyReason = reason
 	}
+	delete(s.runners, id)
 	c := *r
 	s.mu.Unlock()
 	s.changed()
+	if run != nil {
+		go func() {
+			opID, res, err := run()
+			s.mu.Lock()
+			s.runs[id] = &Execution{Done: true, OperationID: opID, Result: res, Err: err}
+			for _, x := range s.requests {
+				if x.ID == id {
+					x.OperationID = opID
+					x.Status = StatusUsed
+					if err != nil {
+						x.Status = StatusFailed
+						x.Error = err.Error()
+					}
+				}
+			}
+			s.mu.Unlock()
+			s.changed()
+		}()
+	}
 	return &c, nil
 }
 
@@ -267,7 +358,7 @@ func (s *Store) Consume(id, tool, paramsHash, tokenID string) (*Request, error) 
 		err = ErrPending
 	case StatusDenied:
 		err = ErrDenied
-	case StatusUsed:
+	case StatusUsed, StatusRunning, StatusFailed:
 		err = ErrUsed
 	default:
 		err = ErrExpired

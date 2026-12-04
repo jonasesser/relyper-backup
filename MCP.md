@@ -148,9 +148,13 @@ app containers and trusting SFTP host keys are enforced on the server:
    token that asked, and expires after 15 minutes.
 3. A signed-in user approves or denies it on the MCP page. The page refreshes
    every 5 seconds.
-4. The client repeats the call with identical parameters plus `approval_id`.
-   The server re-validates the preview, then checks tool, parameter hash,
-   token, expiry and single use, and only then executes.
+4. On approval the server re-validates the preview and executes it right
+   away (status `running`, then `used` or `failed` with the error), without
+   waiting for the client. The client repeats the call with identical
+   parameters plus `approval_id` to get the result; the server checks tool,
+   parameter hash and token, and returns the same execution every time
+   (nothing runs twice). If the server restarted between request and
+   approval, the request is gone and the client asks again.
 5. Request, decision and execution are written to the audit log.
 
 Pending requests are kept in memory; a restart discards them (fail-safe).

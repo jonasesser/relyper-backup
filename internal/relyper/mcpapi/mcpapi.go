@@ -333,6 +333,9 @@ func (h *Handler) RevokeToken(ctx context.Context, req *connect.Request[relyperv
 
 func approvalProto(a *approval.Request) *relyperv1.Approval {
 	preview, _ := json.MarshalIndent(a.Preview, "", "  ")
+	if a.Status == approval.StatusFailed {
+		a.DenyReason = a.Error // relyper #108: shown as the error of the run
+	}
 	return &relyperv1.Approval{
 		Id: a.ID, Tool: a.Tool, Summary: a.Summary, ParamsJson: a.ParamsJSON, PreviewJson: string(preview),
 		TokenId: a.TokenID, TokenName: a.TokenName, Status: string(a.Status),

@@ -182,5 +182,19 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 	if s.store != nil {
 		o.LastDBRestore, o.LastFileRestore = s.store.lastVerified()
 	}
+	// relyper #108: restore tests and pack repairs are not operations of the
+	// operation log; the dashboard lists them as running too.
+	for _, r := range s.liveRuns() {
+		if r.Running {
+			o.Running = append(o.Running, OpSummary{Kind: r.Kind + " restore test", Time: r.Started, Message: r.Target})
+		}
+	}
+	repairMu.Lock()
+	for repo, r := range lastRepair {
+		if r.State == "running" {
+			o.Running = append(o.Running, OpSummary{Kind: "pack repair", Repo: repo, Time: r.Started, Message: fmt.Sprintf("%d pack(s)", len(r.Packs))})
+		}
+	}
+	repairMu.Unlock()
 	return o, nil
 }

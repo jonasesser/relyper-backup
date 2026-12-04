@@ -30,7 +30,15 @@ func (r *Repo) ListPacks(ctx context.Context, opts ...GenericOption) ([]string, 
 // RepairPacks runs "restic repair packs": it copies the blobs that can
 // still be read out of the given packs, drops the packs from the index and
 // deletes them. Data that could not be read is uploaded again by the next
-// backup of the same files. It needs an exclusive lock.
-func (r *Repo) RepairPacks(ctx context.Context, ids []string, output io.Writer, opts ...GenericOption) error {
-	return r.runSimpleCommand(ctx, append([]string{"repair", "packs"}, ids...), output, opts...)
+// backup of the same files. It needs an exclusive lock. restic keeps a copy
+// of every repaired pack in the working directory dir.
+func (r *Repo) RepairPacks(ctx context.Context, ids []string, dir string, output io.Writer, opts ...GenericOption) error {
+	cmd := r.commandWithContext(ctx, append([]string{"repair", "packs"}, ids...), opts...)
+	cmd.Dir = dir
+	errorCollector := errorMessageCollector{}
+	r.handleOutput(cmd, withStdOutTo(output), withAllTo(&errorCollector), withLogWriterFromContext(ctx))
+	if err := cmd.Run(); err != nil {
+		return errorCollector.AddCmdOutputToError(cmd, err)
+	}
+	return nil
 }

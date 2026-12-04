@@ -13,13 +13,13 @@ func (r *RepoOrchestrator) ListPacks(ctx context.Context) ([]string, error) {
 	return r.repo.ListPacks(ctx)
 }
 
-// RepairPacks runs "restic repair packs" for the given full pack IDs. It
-// waits up to 15 minutes for running backups or tests to release the
-// repository.
-func (r *RepoOrchestrator) RepairPacks(ctx context.Context, ids []string, output io.Writer) error {
+// RepairPacks runs "restic repair packs" for the given full pack IDs; restic
+// keeps a copy of each pack in dir. It waits up to 15 minutes for running
+// backups or tests to release the repository.
+func (r *RepoOrchestrator) RepairPacks(ctx context.Context, ids []string, dir string, output io.Writer) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	ctx, flush := forwardResticLogs(ctx)
 	defer flush()
-	return r.repo.RepairPacks(ctx, ids, output, relyperWaitForLock)
+	return r.repo.RepairPacks(ctx, ids, dir, output, relyperWaitForLock)
 }

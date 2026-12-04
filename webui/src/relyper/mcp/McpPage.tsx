@@ -51,6 +51,8 @@ const statusColor: Record<string, string> = {
   pending: "orange",
   approved: "blue",
   used: "green",
+  running: "blue",
+  failed: "red",
   denied: "red",
   expired: "gray",
 };
@@ -164,7 +166,7 @@ const ApprovalCard = ({
       await relyperMcpService.decideApproval(
         create(DecideApprovalRequestSchema, { id: a.id, approve }),
       );
-      alerts.success(approve ? "Approved" : "Denied");
+      alerts.success(approve ? "Approved; it runs now" : "Denied");
       onDecided();
     } catch (e: any) {
       alerts.error(formatErrorAlert(e, "Decision failed: "));
@@ -227,6 +229,11 @@ const ApprovalCard = ({
             {a.paramsJson}
           </Code>
         </Stack>
+      )}
+      {a.status === "failed" && a.denyReason && (
+        <Text fontSize="xs" color="red.500" mt={1} wordBreak="break-word">
+          Failed: {a.denyReason}
+        </Text>
       )}
       {a.status === "pending" && !status?.canAdminister && (
         <Box mt={3}>

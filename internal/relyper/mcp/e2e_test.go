@@ -295,7 +295,12 @@ func TestE2E(t *testing.T) {
 	if out, isErr := call(t, s, "restore_snapshot", changed); !isErr {
 		t.Fatalf("approval accepted for other parameters: %v", out)
 	}
+	// relyper #108: it runs when approved; the call returns the result.
 	exec1 := mustCall(t, s, "restore_snapshot", withApr)
+	for i := 0; exec1["status"] == "executing" && i < 50; i++ {
+		time.Sleep(100 * time.Millisecond)
+		exec1 = mustCall(t, s, "restore_snapshot", withApr)
+	}
 	if exec1["status"] != "executed" {
 		t.Fatalf("restore: %v", exec1)
 	}
@@ -303,8 +308,9 @@ func TestE2E(t *testing.T) {
 	if b, err := os.ReadFile(filepath.Join(target, strings.TrimPrefix(dirs["src"], "/"), "hello.txt")); err != nil || string(b) != "hello relyper" {
 		t.Fatalf("restored file: %q %v", b, err)
 	}
-	if _, isErr := call(t, s, "restore_snapshot", withApr); !isErr {
-		t.Fatal("approval reused")
+	// Calling again returns the same execution; nothing runs twice.
+	if again, isErr := call(t, s, "restore_snapshot", withApr); !isErr && again["operation_id"] != exec1["operation_id"] {
+		t.Fatalf("approval reused: %v", again)
 	}
 
 	// Delete snapshot: denied, then approved.

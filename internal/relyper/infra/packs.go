@@ -16,6 +16,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -295,14 +297,17 @@ func (s *Service) FindDamagedPacks(ctx context.Context, repoID string, extra []s
 
 // RepairedPacks is the result of RepairDamagedPacks.
 type RepairedPacks struct {
-	Repo      string   `json:"repo"`
-	Packs     []string `json:"packs"`
-	State     string   `json:"state"` // running, done, failed
-	Started   string   `json:"started"`
-	Finished  string   `json:"finished,omitempty"`
-	Output    string   `json:"output,omitempty"`
-	BackupOps []int64  `json:"backup_operations"`
-	Message   string   `json:"message"`
+	Repo     string   `json:"repo"`
+	Packs    []string `json:"packs"`
+	State    string   `json:"state"` // running, done, failed
+	Started  string   `json:"started"`
+	Finished string   `json:"finished,omitempty"`
+	Output   string   `json:"output,omitempty"`
+	// CopiesDir holds restic's copies of the repaired packs; delete it once
+	// a check passed.
+	CopiesDir string  `json:"copies_dir,omitempty"`
+	BackupOps []int64 `json:"backup_operations"`
+	Message   string  `json:"message"`
 }
 
 // RepairDamagedPacks starts "restic repair packs" in the background for
@@ -361,12 +366,19 @@ func getRepair(repo string) *RepairedPacks {
 }
 
 func (s *Service) runRepair(ro interface {
-	RepairPacks(ctx context.Context, ids []string, output io.Writer) error
+	RepairPacks(ctx context.Context, ids []string, dir string, output io.Writer) error
 }, res *RepairedPacks, plans []string, actor string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Hour)
 	defer cancel()
 	var buf bytes.Buffer
-	err := ro.RepairPacks(ctx, res.Packs, &buf)
+	// restic saves a copy of every pack it repairs into its working
+	// directory; keep them with the data, not in the container.
+	dir := filepath.Join(s.d.DataDir, "pack-copies", time.Now().UTC().Format("20060102-150405"))
+	err := os.MkdirAll(dir, 0o700)
+	if err == nil {
+		res.CopiesDir = dir
+		err = ro.RepairPacks(ctx, res.Packs, dir, &buf)
+	}
 	res.Output = tail(buf.String(), 4000)
 	res.Finished = fmtTime(time.Now())
 	if err != nil {

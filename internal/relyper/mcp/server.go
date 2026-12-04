@@ -319,6 +319,19 @@ func addRestricted[In restricted](r *registrar, spec restrictedSpec[In]) {
 			return fail("error", err, "")
 		}
 		if id := in.approvalID(); id != "" {
+			// relyper #108: it may already have run when it was approved.
+			if apr, ex, ok := s.d.Approvals.Executed(id, spec.Name, hash, c.TokenID); ok {
+				if !ex.Done {
+					out := &RestrictedResult{Status: "executing", ApprovalID: id, Summary: apr.Summary, Message: "Approved by " + apr.DecidedBy + " and running; it was started when it was approved. Call again with the same approval_id for the result."}
+					return nil, out, nil
+				}
+				if ex.Err != nil {
+					return nil, nil, errors.New(s.scrubber().str(ex.Err.Error()))
+				}
+				out := &RestrictedResult{Status: "executed", ApprovalID: id, Summary: apr.Summary, OperationID: ex.OperationID, Result: ex.Result, Message: "Executed when " + apr.DecidedBy + " approved it."}
+				s.scrubber().scrub(out)
+				return nil, out, nil
+			}
 			// Re-validate: the state may have changed since the preview.
 			if _, _, err := spec.Preview(ctx, in); err != nil {
 				return fail("error", err, id)
@@ -349,13 +362,34 @@ func addRestricted[In restricted](r *registrar, spec restrictedSpec[In]) {
 			return fail("error", err, "")
 		}
 		s.d.Audit.Record(audit.Event{Actor: c.actor(), Source: "mcp", Action: spec.Name, Outcome: "approval_requested", Params: params, ApprovalID: apr.ID})
+		// relyper #108: run it as soon as a user approves it, so nothing waits
+		// for the client to call again.
+		aprID := apr.ID
+		s.d.Approvals.SetRunner(aprID, func() (int64, any, error) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+			defer cancel()
+			if _, _, err := spec.Preview(ctx, in); err != nil {
+				msg := s.scrubber().str(err.Error())
+				s.d.Audit.Record(audit.Event{Actor: c.actor(), Source: "mcp", Action: spec.Name, Outcome: "error", Params: params, ApprovalID: aprID, Message: msg})
+				return 0, nil, errors.New(msg)
+			}
+			s.d.Audit.Record(audit.Event{Actor: c.actor(), Source: "mcp", Action: spec.Name, Outcome: "executing", Params: params, ApprovalID: aprID, Message: "started when approved"})
+			opID, result, err := spec.Execute(ctx, c, in)
+			if err != nil {
+				msg := s.scrubber().str(err.Error())
+				s.d.Audit.Record(audit.Event{Actor: c.actor(), Source: "mcp", Action: spec.Name, Outcome: "error", Params: params, ApprovalID: aprID, Message: msg})
+				return 0, nil, errors.New(msg)
+			}
+			s.d.Audit.Record(audit.Event{Actor: c.actor(), Source: "mcp", Action: spec.Name, Outcome: "ok", Params: params, ApprovalID: aprID})
+			return opID, result, nil
+		})
 		return nil, &RestrictedResult{
 			Status:     "approval_required",
 			ApprovalID: apr.ID,
 			ExpiresAt:  apr.ExpiresAt,
 			Summary:    apr.Summary,
 			Preview:    preview,
-			Message:    "Nothing has been changed. Ask the user to review and approve request " + apr.ID + " in the Relyper Backup web UI (MCP page) before " + apr.ExpiresAt.Format(time.RFC3339) + ", then call " + spec.Name + " again with the same parameters and approval_id. Use get_approval_request to check the decision.",
+			Message:    "Nothing has been changed. Ask the user to review and approve request " + apr.ID + " in the Relyper Backup web UI (MCP page) before " + apr.ExpiresAt.Format(time.RFC3339) + ". It runs as soon as it is approved; call " + spec.Name + " again with the same parameters and approval_id to get the result. Use get_approval_request to check the decision.",
 		}, nil
 	})
 }

@@ -4,7 +4,7 @@
 import React, { useEffect, useState } from "react";
 import { Badge, Box, Flex, Heading, Stack, Text } from "@chakra-ui/react";
 import { Link } from "react-router";
-import { Overview, infraApi } from "./infraApi";
+import { OpSummary, Overview, infraApi } from "./infraApi";
 import { StateBadge } from "./InfraPage";
 
 const when = (s?: string) => (s ? new Date(s).toLocaleString() : "never");
@@ -17,21 +17,30 @@ const Tile = ({
   tone,
   testid,
   to,
+  onClick,
+  active,
 }: {
   label: string;
   value: React.ReactNode;
   tone?: string;
   testid?: string;
   to?: string;
+  onClick?: () => void;
+  active?: boolean;
 }) => {
   const tile = (
     <Box
       borderWidth="1px"
       borderRadius="md"
+      borderColor={active ? "blue.400" : undefined}
       px={3}
       py={2}
       h="100%"
-      _hover={to ? { bg: "bg.muted" } : undefined}
+      _hover={to || onClick ? { bg: "bg.muted" } : undefined}
+      cursor={onClick ? "pointer" : undefined}
+      onClick={onClick}
+      role={onClick ? "button" : undefined}
+      aria-expanded={onClick ? !!active : undefined}
       data-testid={testid}
     >
       <Text fontSize="xs" color="fg.muted">
@@ -49,9 +58,68 @@ const Tile = ({
   );
 };
 
+// opLink: where an operation of the dashboard lists can be looked at: the
+// plan or repository page shows it with its live log (relyper #108).
+export const opLink = (op: OpSummary) => {
+  if (op.kind.endsWith("restore test")) return "/infra?tab=tests";
+  if (op.kind === "pack repair") return "/infra?tab=storage";
+  if (op.plan && op.plan !== "_system_")
+    return `/plan/${encodeURIComponent(op.plan)}`;
+  if (op.repo) return `/repo/${encodeURIComponent(op.repo)}`;
+  return undefined;
+};
+
+const OpList = ({
+  title,
+  ops,
+  empty,
+  testid,
+}: {
+  title: string;
+  ops: OpSummary[];
+  empty: string;
+  testid: string;
+}) => (
+  <Stack
+    gap={1}
+    fontSize="sm"
+    borderWidth="1px"
+    borderRadius="md"
+    px={3}
+    py={2}
+    data-testid={testid}
+  >
+    <Text fontWeight="medium">{title}</Text>
+    {ops.length === 0 && <Text color="fg.muted">{empty}</Text>}
+    {ops.map((op, i) => {
+      const to = opLink(op);
+      const text = (
+        <>
+          {op.kind}
+          {op.plan && op.plan !== "_system_" ? ` of ${op.plan}` : ""}
+          {op.repo ? ` (${op.repo})` : ""}
+          {op.message ? `: ${op.message}` : ""} · {when(op.time)}
+        </>
+      );
+      return (
+        <Text key={`${op.id}-${i}`} wordBreak="break-word">
+          {to ? (
+            <Link to={to} style={{ textDecoration: "underline" }}>
+              {text}
+            </Link>
+          ) : (
+            text
+          )}
+        </Text>
+      );
+    })}
+  </Stack>
+);
+
 export const HealthOverview = () => {
   const [o, setO] = useState<Overview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState<"" | "running" | "failed">("");
 
   useEffect(() => {
     let alive = true;
@@ -176,9 +244,34 @@ export const HealthOverview = () => {
           label="Failed operations in 24 h"
           value={o.failed_count_24h}
           tone={o.failed_count_24h ? "red.500" : undefined}
+          onClick={() => setOpen(open === "failed" ? "" : "failed")}
+          active={open === "failed"}
         />
-        <Tile label="Running now" value={o.running.length} />
+        <Tile
+          testid="tile-running"
+          label="Running now"
+          value={o.running.length}
+          tone={o.running.length ? "blue.500" : undefined}
+          onClick={() => setOpen(open === "running" ? "" : "running")}
+          active={open === "running"}
+        />
       </Flex>
+      {open === "running" && (
+        <OpList
+          title="Running now (open one to see its progress and log)"
+          ops={o.running}
+          empty="Nothing runs right now."
+          testid="running-list"
+        />
+      )}
+      {open === "failed" && (
+        <OpList
+          title="Failed in the last 24 h"
+          ops={o.failed_24h}
+          empty="No failed operation in the last 24 h."
+          testid="failed-list"
+        />
+      )}
       <Stack gap={1} fontSize="sm">
         <Text>
           Last successful backup: <b>{when(o.last_successful_backup?.time)}</b>
@@ -202,12 +295,20 @@ export const HealthOverview = () => {
           {o.last_verified_file_restore &&
             ` (plan ${o.last_verified_file_restore.subject})`}
         </Text>
-        {o.failed_24h.map((f) => (
-          <Text key={f.id} color="red.500" wordBreak="break-word">
-            {f.kind} {f.plan && f.plan !== "_system_" ? `of ${f.plan} ` : ""}(
-            {f.repo}) failed {when(f.time)}: {f.message}
-          </Text>
-        ))}
+        {o.failed_24h.map((f) => {
+          const text = (
+            <>
+              {f.kind} {f.plan && f.plan !== "_system_" ? `of ${f.plan} ` : ""}(
+              {f.repo}) failed {when(f.time)}: {f.message}
+            </>
+          );
+          const to = opLink(f);
+          return (
+            <Text key={f.id} color="red.500" wordBreak="break-word">
+              {to ? <Link to={to}>{text}</Link> : text}
+            </Text>
+          );
+        })}
         {(o.resolved_count_24h || 0) > 0 && (
           <Text color="fg.muted" data-testid="resolved-24h">
             {o.resolved_count_24h === 1

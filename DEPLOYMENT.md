@@ -424,6 +424,8 @@ last 14 days could not read, and `repair_damaged_packs` (scope
 then backs up every plan of the repository again, so the data is uploaded
 again. Data of old snapshots that no longer exists on the server stays
 lost (it was unreadable anyway); a check afterwards shows such snapshots.
+restic keeps a copy of every repaired pack in
+`<data>/relyper/pack-copies/<time>/`; delete it once a check passed.
 A read from the storage that only works on a
 later try passes with a warning, so unreliable storage stays visible. The
 "Restore tests" tab of the Infrastructure page lists all tests. A
