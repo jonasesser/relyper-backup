@@ -9,6 +9,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"connectrpc.com/connect"
@@ -686,12 +687,41 @@ func (s *Server) logTail(op *v1.Operation) string {
 	if err != nil {
 		return ""
 	}
-	defer rc.Close()
 	const max = 8 << 10
-	b, err := io.ReadAll(io.LimitReader(rc, 4<<20))
-	if err != nil && len(b) == 0 {
-		return ""
+	// relyper #109: the log of a running operation is read live and the
+	// reader waits for new lines until the operation ends; take what is
+	// there after a short time instead of blocking the tool call.
+	var (
+		mu  sync.Mutex
+		buf []byte
+	)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		chunk := make([]byte, 32<<10)
+		lr := io.LimitReader(rc, 4<<20)
+		for {
+			n, err := lr.Read(chunk)
+			mu.Lock()
+			buf = append(buf, chunk[:n]...)
+			if len(buf) > 2*max {
+				buf = append([]byte(nil), buf[len(buf)-max:]...)
+			}
+			mu.Unlock()
+			if err != nil {
+				return
+			}
+		}
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
 	}
+	rc.Close()
+	<-done
+	mu.Lock()
+	b := buf
+	mu.Unlock()
 	if len(b) > max {
 		b = b[len(b)-max:]
 	}
