@@ -42,6 +42,7 @@ import { alerts, formatErrorAlert } from "../../components/common/Alerts";
 import { relyperFtpService } from "../api";
 import {
   FtpSettings,
+  DEFAULT_FTP_MAX_CONNECTIONS,
   FtpTlsModeName,
   buildFtpConfig,
   defaultPort,
@@ -475,6 +476,28 @@ export const FtpRepoSection = ({
             />
           </Field>
         </Grid>
+
+        <Field
+          label="Max. simultaneous connections"
+          helperText={`Per backup or test process. Keep it below the server's limit per user: many FTP hosts allow 8, and a restore test can run next to a backup. Empty: unlimited. Recommended: ${DEFAULT_FTP_MAX_CONNECTIONS}.`}
+        >
+          <Input
+            type="number"
+            min={1}
+            max={64}
+            maxW="8rem"
+            value={settings.maxConnections ?? ""}
+            placeholder="unlimited"
+            onChange={(e) => {
+              const v = parseInt(e.target.value, 10);
+              update({
+                maxConnections:
+                  Number.isFinite(v) && v > 0 ? Math.min(v, 64) : null,
+              });
+            }}
+            data-testid="relyper-ftp-max-connections"
+          />
+        </Field>
 
         <Field
           label="Directory on the server"

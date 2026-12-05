@@ -59,6 +59,8 @@ type RepoOptions struct {
 	LimitDownloadKiB int    `json:"limit_download_kib,omitempty" jsonschema:"download bandwidth limit in KiB/s (0 = unlimited)"`
 	Compression      string `json:"compression,omitempty" jsonschema:"auto (default), off or max"`
 	PackSizeMiB      int    `json:"pack_size_mib,omitempty" jsonschema:"target pack size in MiB (restic default 16)"`
+	// relyper #113
+	MaxConnections *int `json:"max_connections,omitempty" jsonschema:"maximum simultaneous connections to the storage per restic process (0 = backend default; left out on update: unchanged). For FTP repositories this limits rclone's FTP sessions; set it below the server's per-user limit (e.g. 3 when the server allows 8), since a restore test can run next to a backup."`
 }
 
 // SFTPSettings configure how restic runs ssh for an sftp: repository.
@@ -245,7 +247,7 @@ type UpdateRepoIn struct {
 	EnvSet      map[string]string `json:"env_set,omitempty" jsonschema:"environment variables to add or replace"`
 	EnvRemove   []string          `json:"env_remove,omitempty" jsonschema:"names of environment variables to remove"`
 	SFTP        *SFTPSettings     `json:"sftp,omitempty"`
-	Options     *RepoOptions      `json:"options,omitempty" jsonschema:"replaces all MCP-managed restic options"`
+	Options     *RepoOptions      `json:"options,omitempty" jsonschema:"replaces all MCP-managed restic options (max_connections only when given)"`
 	Maintenance *RepoMaintenance  `json:"maintenance,omitempty" jsonschema:"replaces prune and check settings; fields left out are disabled"`
 	AutoUnlock  *bool             `json:"auto_unlock,omitempty"`
 }
@@ -408,6 +410,11 @@ func registerConfigTools(r *registrar) {
 				return nil, err
 			}
 			rp.Flags = append(rp.Flags, opts...)
+			if in.Options != nil && in.Options.MaxConnections != nil {
+				if err := applyMaxConnections(rp, *in.Options.MaxConnections); err != nil {
+					return nil, err
+				}
+			}
 			m := in.Maintenance
 			if m == nil {
 				m = defaultMaintenance()
@@ -501,6 +508,11 @@ func registerConfigTools(r *registrar) {
 						return nil, err
 					}
 					rp.Flags = append(rp.Flags, opts...)
+					if in.Options.MaxConnections != nil {
+						if err := applyMaxConnections(rp, *in.Options.MaxConnections); err != nil {
+							return nil, err
+						}
+					}
 				}
 				reverify = true
 			}

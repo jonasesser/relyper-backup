@@ -18,9 +18,16 @@ export interface FtpSettings {
   mode: FtpTlsModeName;
   skipCertificateCheck: boolean;
   certFile: string;
+  // Maximum simultaneous FTP sessions per restic process (rclone's
+  // "concurrency"); null: unlimited.
+  maxConnections: number | null;
 }
 
 export const DEFAULT_FTP_REMOTE = "relyperftp";
+
+// Many FTP hosts allow only a few sessions per user (often 8). A restore
+// test can run next to a backup, each with its own rclone process.
+export const DEFAULT_FTP_MAX_CONNECTIONS = 3;
 
 export const defaultPort = (mode: FtpTlsModeName) =>
   mode === "implicit" ? 990 : 21;
@@ -35,6 +42,7 @@ export const emptyFtpSettings = (): FtpSettings => ({
   mode: "explicit",
   skipCertificateCheck: false,
   certFile: "",
+  maxConnections: DEFAULT_FTP_MAX_CONNECTIONS,
 });
 
 const URI_RE = /^rclone:([A-Za-z0-9_]+):(.*)$/;
@@ -65,6 +73,7 @@ export const parseFtpConfig = (
   )
     return null;
   const port = parseInt(envValue(list, p + "PORT") ?? "", 10);
+  const conns = parseInt(envValue(list, p + "CONCURRENCY") ?? "", 10);
   const mode: FtpTlsModeName = isTrue(envValue(list, p + "TLS"))
     ? "implicit"
     : isTrue(envValue(list, p + "EXPLICIT_TLS"))
@@ -80,6 +89,7 @@ export const parseFtpConfig = (
     mode,
     skipCertificateCheck: isTrue(envValue(list, p + "NO_CHECK_CERTIFICATE")),
     certFile: envValue(list, "SSL_CERT_FILE") ?? "",
+    maxConnections: Number.isFinite(conns) && conns > 0 ? conns : null,
   };
 };
 
@@ -103,6 +113,8 @@ export const buildFtpConfig = (
   if (s.obscuredPassword) env.push(`${p}PASS=${s.obscuredPassword}`);
   if (s.mode === "explicit") env.push(`${p}EXPLICIT_TLS=true`);
   if (s.mode === "implicit") env.push(`${p}TLS=true`);
+  if (s.maxConnections && s.maxConnections > 0)
+    env.push(`${p}CONCURRENCY=${s.maxConnections}`);
   if (s.mode !== "none") {
     if (s.skipCertificateCheck) env.push(`${p}NO_CHECK_CERTIFICATE=true`);
     else if (s.certFile) env.push(`SSL_CERT_FILE=${s.certFile}`);

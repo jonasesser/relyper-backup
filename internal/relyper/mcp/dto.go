@@ -203,6 +203,7 @@ type RepoView struct {
 	EnvNames        []string          `json:"env_names,omitempty" jsonschema:"names of environment variables set for restic; values are never returned"`
 	Flags           []string          `json:"flags,omitempty"`
 	SFTP            *SFTPInfo         `json:"sftp,omitempty"`
+	MaxConnections  int               `json:"max_connections,omitempty" jsonschema:"configured limit of simultaneous storage connections per restic process; 0 or missing: backend default"`
 	AutoUnlock      bool              `json:"auto_unlock"`
 	AutoInitialize  bool              `json:"auto_initialize"`
 	Maintenance     RepoMaintenance   `json:"maintenance"`
@@ -240,6 +241,7 @@ func repoView(cfg *v1.Config, r *v1.Repo) RepoView {
 		GUID:            r.Guid,
 		PasswordSet:     r.Password != "",
 		SFTP:            parseSFTPArgs(r.Flags),
+		MaxConnections:  maxConnections(r),
 		AutoUnlock:      r.AutoUnlock,
 		AutoInitialize:  r.AutoInitialize,
 		HookCount:       len(r.Hooks),

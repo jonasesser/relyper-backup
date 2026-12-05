@@ -31,6 +31,7 @@ describe("ftpConfig", () => {
       "RCLONE_CONFIG_RELYPERFTP_USER=ftpuser",
       "RCLONE_CONFIG_RELYPERFTP_PASS=OBS",
       "RCLONE_CONFIG_RELYPERFTP_EXPLICIT_TLS=true",
+      "RCLONE_CONFIG_RELYPERFTP_CONCURRENCY=3",
       "SSL_CERT_FILE=/data/relyper/ftp-certs/wp1.server-he.de_21.pem",
     ]);
   });
@@ -94,5 +95,20 @@ describe("ftpConfig", () => {
     );
     expect(() => validateFtpConfig(uri, env)).toThrow(/password/);
     expect(() => validateFtpConfig("s3:x", [])).not.toThrow();
+  });
+
+  it("stores the connection limit and reads a missing one as unlimited", () => {
+    const { uri, env } = buildFtpConfig(
+      { ...emptyFtpSettings(), host: "h", user: "u", maxConnections: 4 },
+      [],
+    );
+    expect(env).toContain("RCLONE_CONFIG_RELYPERFTP_CONCURRENCY=4");
+    expect(parseFtpConfig(uri, env)?.maxConnections).toBe(4);
+    const unlimited = buildFtpConfig(
+      { ...emptyFtpSettings(), host: "h", user: "u", maxConnections: null },
+      env,
+    );
+    expect(unlimited.env.some((e) => e.includes("_CONCURRENCY="))).toBe(false);
+    expect(parseFtpConfig(uri, unlimited.env)?.maxConnections).toBeNull();
   });
 });

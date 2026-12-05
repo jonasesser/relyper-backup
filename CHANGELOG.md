@@ -8,6 +8,11 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
 
 ### Added
 
+- Repository setting "Max. simultaneous connections" (FTP form, MCP
+  `options.max_connections`), stored in the repository configuration. For
+  FTP it limits rclone's FTP sessions (default 3 for new FTP
+  repositories), so hosts with a per-user session limit no longer refuse
+  reads while a restore test runs next to a backup. (#113)
 - Every app shows where it comes from: the Git repository (URL without
   credentials, branch, commit with date and subject) it is built from, or
   the images of its services (tag, registry digest, build date; "built

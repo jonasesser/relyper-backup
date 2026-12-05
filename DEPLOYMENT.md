@@ -426,6 +426,14 @@ again. Data of old snapshots that no longer exists on the server stays
 lost (it was unreadable anyway); a check afterwards shows such snapshots.
 restic keeps a copy of every repaired pack in
 `<data>/relyper/pack-copies/<time>/`; delete it once a check passed.
+Before repairing, rule out a connection limit: many FTP hosts allow only
+a few sessions per user (often 8) and then refuse more ("530 … maximum
+number of clients"), which rclone reports as HTTP 500 or "does not
+exist", although the pack is fine. Set "Max. simultaneous connections" in
+the repository's FTP settings (default 3 for new FTP repositories; MCP:
+`options.max_connections`). The limit applies per restic process, and a
+restore test can run next to a backup. For other backends the option sets
+restic's `<backend>.connections`.
 A read from the storage that only works on a
 later try passes with a warning, so unreliable storage stays visible. The
 "Restore tests" tab of the Infrastructure page lists all tests. A
