@@ -434,6 +434,16 @@ the repository's FTP settings (default 3 for new FTP repositories; MCP:
 `options.max_connections`). The limit applies per restic process, and a
 restore test can run next to a backup. For other backends the option sets
 restic's `<backend>.connections`.
+Some FTP servers also fail reads of a part of a file (restic reads single
+blobs from the middle of a pack) while whole files download fine: a full
+read-data check passes, restores keep failing. For rclone repositories the
+second try of a database restore test therefore downloads the pack files
+the dump needs as whole files (plus config, keys, index and snapshots)
+into the test's temporary folder and reads the dump from that local copy.
+This needs free space for the index and the needed packs (about the size
+of the dump). Restores from the web UI and the plain restic CLI still read
+parts of packs; on such a server, copy the repository with
+`rclone copy` to a local disk first and restore from there.
 A read from the storage that only works on a
 later try passes with a warning, so unreliable storage stays visible. The
 "Restore tests" tab of the Infrastructure page lists all tests. A

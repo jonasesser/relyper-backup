@@ -316,6 +316,7 @@ func (s *Service) verifySource(ctx context.Context, lg *testLog, rec *VerifyReco
 		// times with a pause before calling the dump unreadable.
 		var err, lastErr error
 		failedTries := 0
+		wholePacks := repo.SupportsWholePacks()
 		for attempt := 1; attempt <= downloadAttempts; attempt++ {
 			var f *os.File
 			f, err = os.OpenFile(local, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
@@ -325,6 +326,12 @@ func (s *Service) verifySource(ctx context.Context, lg *testLog, rec *VerifyReco
 			dctx, cancel := context.WithTimeout(ctx, downloadTimeout)
 			if attempt == 1 {
 				err = repo.Dump(dctx, src.run.snapshot.Id, path.Join(src.dir, d.File), f)
+			} else if attempt == 2 && wholePacks {
+				// relyper #115: some FTP servers fail reads of a part of a
+				// file but serve whole files; load the needed packs whole.
+				work := filepath.Join(tmp, "whole-packs")
+				err = repo.DumpWholePacks(dctx, src.run.snapshot.Id, path.Join(src.dir, d.File), work, f, lg.Progress)
+				_ = os.RemoveAll(work)
 			} else {
 				// relyper #103: later tries read one piece at a time; some
 				// FTP servers refuse parallel reads of the same pack.
@@ -345,7 +352,11 @@ func (s *Service) verifySource(ctx context.Context, lg *testLog, rec *VerifyReco
 			case <-ctx.Done():
 			case <-time.After(downloadPause):
 			}
-			lg.Stagef("%s: downloading the dump again, one piece at a time (try %d of %d)", name, attempt+1, downloadAttempts)
+			if attempt+1 == 2 && wholePacks {
+				lg.Stagef("%s: downloading the pack files of the dump as whole files, then reading the dump locally (try %d of %d)", name, attempt+1, downloadAttempts)
+			} else {
+				lg.Stagef("%s: downloading the dump again, one piece at a time (try %d of %d)", name, attempt+1, downloadAttempts)
+			}
 		}
 		if err == nil && failedTries > 0 {
 			rec.Warnings = append(rec.Warnings, fmt.Sprintf("%s: reading the dump from the storage failed %d %s and worked on try %d; the storage answers unreliably (%s)", name, failedTries, plural(failedTries, "time", "times"), failedTries+1, clip(firstLine(resticError(lastErr)), 240)))

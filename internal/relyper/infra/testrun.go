@@ -136,6 +136,15 @@ func (l *testLog) Stage(text string) {
 // Stagef is Stage with formatting.
 func (l *testLog) Stagef(format string, a ...any) { l.Stage(fmt.Sprintf(format, a...)) }
 
+// Progress replaces the detail of the running step (e.g. a counter).
+func (l *testLog) Progress(detail string) {
+	l.update(func(r *TestRun) {
+		if n := len(r.Steps); n > 0 && r.Steps[n-1].State == StepRunning {
+			r.Steps[n-1].Detail = detail
+		}
+	})
+}
+
 // Done finishes the running step with a detail line.
 func (l *testLog) Done(detail string) { l.finish(StepOK, detail) }
 
