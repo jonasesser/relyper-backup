@@ -442,9 +442,13 @@ repositories the second) therefore downloads the pack files
 the dump needs as whole files (plus config, keys, index and snapshots)
 into the test's temporary folder and reads the dump from that local copy.
 This needs free space for the index and the needed packs (about the size
-of the dump). Restores from the web UI and the plain restic CLI still read
-parts of packs; on such a server, copy the repository with
-`rclone copy` to a local disk first and restore from there.
+of the dump). Restores of FTP repositories (web UI, MCP `restore_snapshot`, file
+restore tests) take the same way: the copy lives in a hidden
+`.relyper-whole-packs-*` folder inside the restore target and is removed
+afterwards, so the target needs room for the restored data plus the
+packs it comes from. The plain restic CLI still reads parts of packs; on
+such a server, copy the repository with `rclone copy` to a local disk
+first and restore from there.
 A read from the storage that only works on a
 later try passes with a warning, so unreliable storage stays visible. The
 "Restore tests" tab of the Infrastructure page lists all tests. A

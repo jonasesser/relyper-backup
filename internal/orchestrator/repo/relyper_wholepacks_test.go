@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	v1 "github.com/garethgeorge/backrest/gen/go/v1"
+	"github.com/garethgeorge/backrest/pkg/restic"
 )
 
 // localFetcher reads from a local repository directory like rclone would.
@@ -89,13 +90,17 @@ func TestDumpWholePacks(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(src, "dump.sql"), want, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(src, "other.bin"), other, 0o600); err != nil {
-		t.Fatal(err)
-	}
 	r := initRepoHelper(t, configForTest, &v1.Repo{Id: "src", Uri: repoDir, Password: "test-password", Flags: []string{"--no-cache", "--pack-size=4"}})
 	sum, err := r.Backup(context.Background(), &v1.Plan{Id: "p", Paths: []string{src}}, false, nil)
 	if err != nil {
 		t.Fatalf("backup: %v", err)
+	}
+	// Data of a later backup is in other packs, which must not be loaded.
+	if err := os.WriteFile(filepath.Join(src, "other.bin"), other, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.Backup(context.Background(), &v1.Plan{Id: "p", Paths: []string{src}}, false, nil); err != nil {
+		t.Fatalf("second backup: %v", err)
 	}
 	total := countPacks(t, repoDir)
 
@@ -140,4 +145,53 @@ func TestPrefersWholePacks(t *testing.T) {
 			t.Errorf("%s: prefer=%v can=%v", tc.uri, r.PrefersWholePacks(), r.SupportsWholePacks())
 		}
 	}
+}
+
+func TestRestoreWholePacks(t *testing.T) {
+	repoDir := t.TempDir()
+	src := t.TempDir()
+	files := map[string][]byte{}
+	for _, n := range []string{"a/one.bin", "a/two.bin"} {
+		b := make([]byte, 5<<20)
+		rand.Read(b)
+		files[n] = b
+		os.MkdirAll(filepath.Dir(filepath.Join(src, n)), 0o700)
+		if err := os.WriteFile(filepath.Join(src, n), b, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := initRepoHelper(t, configForTest, &v1.Repo{Id: "src", Uri: repoDir, Password: "test-password", Flags: []string{"--no-cache", "--pack-size=4"}})
+	sum, err := r.Backup(context.Background(), &v1.Plan{Id: "p", Paths: []string{src}}, false, nil)
+	if err != nil {
+		t.Fatalf("backup: %v", err)
+	}
+	other := make([]byte, 9<<20)
+	rand.Read(other)
+	os.MkdirAll(filepath.Join(src, "b"), 0o700)
+	os.WriteFile(filepath.Join(src, "b", "other.bin"), other, 0o600)
+	if _, err := r.Backup(context.Background(), &v1.Plan{Id: "p", Paths: []string{src}}, false, nil); err != nil {
+		t.Fatalf("second backup: %v", err)
+	}
+	total := countPacks(t, repoDir)
+	target := t.TempDir()
+	f := &localFetcher{root: repoDir}
+	snap := sum.SnapshotId + ":" + filepath.Join(src, "a")
+	opts := []restic.GenericOption{restic.WithFlags("--target", target)}
+	if _, err := r.restoreWithFetcher(context.Background(), f, snap, target, opts, nil); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+	for _, n := range []string{"one.bin", "two.bin"} {
+		got, err := os.ReadFile(filepath.Join(target, n))
+		if err != nil || !bytes.Equal(got, files["a/"+n]) {
+			t.Fatalf("%s not restored correctly: %v", n, err)
+		}
+	}
+	entries, _ := os.ReadDir(target)
+	if len(entries) != 2 {
+		t.Fatalf("target holds %d entries, want 2 (work folder must be removed)", len(entries))
+	}
+	if len(f.files) == 0 || len(f.files) >= total {
+		t.Fatalf("downloaded %d of %d packs; want only the needed ones", len(f.files), total)
+	}
+	t.Logf("downloaded %d of %d packs", len(f.files), total)
 }

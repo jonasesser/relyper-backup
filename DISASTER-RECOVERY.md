@@ -59,6 +59,17 @@ stored (`ssh-keygen -lf known_hosts`).
 Paths inside snapshots are container paths (e.g. `/sources/srv/...`), not
 host paths. Map them back using your compose file.
 
+FTP repositories (`rclone:<remote>:<path>`): some FTP servers fail when
+restic reads a part of a pack file, while whole files download fine.
+Copy the repository to a local disk with rclone first (whole files, the
+same `RCLONE_CONFIG_<REMOTE>_*` settings as in Relyper Backup) and restore
+from the copy:
+
+```bash
+rclone copy relyperftp:relyper-backup /srv/restic-copy --transfers 2
+restic -r /srv/restic-copy restore latest --target /srv/restore
+```
+
 This was verified during development: a backup made by the Relyper Backup
 image to an OpenSSH SFTP server was restored with the plain restic CLI and was
 byte-identical to the source (#13).

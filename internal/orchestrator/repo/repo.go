@@ -335,6 +335,11 @@ func (r *RepoOrchestrator) Restore(ctx context.Context, snapshotId string, snaps
 		}
 	}
 
+	// relyper #117: FTP repositories read whole pack files.
+	if r.PrefersWholePacks() {
+		return r.restoreWholePacks(ctx, snapshotId, target, opts, progressCallback)
+	}
+
 	summary, err := r.repo.Restore(ctx, snapshotId, func(event *restic.RestoreProgressEntry) {
 		if progressCallback != nil {
 			progressCallback(protoutil.RestoreProgressEntryToProto(event))

@@ -33,7 +33,7 @@ const maxWholePackRounds = 400
 
 var (
 	rcloneRepoRe   = regexp.MustCompile(`^rclone:([^:]+):(.*)$`)
-	missingPackRe  = regexp.MustCompile(`<data/([0-9a-f]{8,64})>`)
+	missingPackRe  = regexp.MustCompile(`<data/([0-9a-f]{8,64})>|data/[0-9a-f]{2}/([0-9a-f]{64})`)
 	fullPackNameRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 )
 
@@ -118,22 +118,28 @@ func (r *RepoOrchestrator) PrefersWholePacks() bool {
 	return false
 }
 
+func (r *RepoOrchestrator) packFetcher() (*rcloneFetcher, error) {
+	m := rcloneRepoRe.FindStringSubmatch(r.repoConfig.GetUri())
+	if m == nil {
+		return nil, ErrWholePacksUnsupported
+	}
+	env := os.Environ()
+	for _, e := range r.repoConfig.GetEnv() {
+		env = append(env, ExpandEnv(e))
+	}
+	return &rcloneFetcher{base: m[1] + ":" + strings.TrimRight(m[2], "/"), env: env}, nil
+}
+
 // DumpWholePacks writes snapshotPath of the snapshot to output like Dump,
 // but reads the repository from a local copy in workDir that holds only the
 // pack files the dump needs, each downloaded as a whole file. progress (may
 // be nil) receives short status lines. workDir is left for the caller to
 // remove.
 func (r *RepoOrchestrator) DumpWholePacks(ctx context.Context, snapshotID, snapshotPath, workDir string, output io.WriteSeeker, progress func(string)) error {
-	m := rcloneRepoRe.FindStringSubmatch(r.repoConfig.GetUri())
-	if m == nil {
-		return ErrWholePacksUnsupported
+	f, err := r.packFetcher()
+	if err != nil {
+		return err
 	}
-	env := os.Environ()
-	for _, e := range r.repoConfig.GetEnv() {
-		env = append(env, ExpandEnv(e))
-	}
-	base := m[1] + ":" + strings.TrimRight(m[2], "/")
-	f := &rcloneFetcher{base: base, env: env}
 	ctx, flush := forwardResticLogs(ctx)
 	defer flush()
 	dump := func(ctx context.Context, uri string, out io.Writer) error {
@@ -146,6 +152,34 @@ func (r *RepoOrchestrator) DumpWholePacks(ctx context.Context, snapshotID, snaps
 type dumpFunc func(ctx context.Context, uri string, out io.Writer) error
 
 func dumpWholePacks(ctx context.Context, dump dumpFunc, f packFetcher, workDir string, output io.WriteSeeker, progress func(string)) error {
+	return wholePacks(ctx, f, workDir, progress, func(ctx context.Context, uri string) (string, error) {
+		if _, err := output.Seek(0, io.SeekStart); err != nil {
+			return "", err
+		}
+		if t, ok := output.(interface{ Truncate(int64) error }); ok {
+			if err := t.Truncate(0); err != nil {
+				return "", err
+			}
+		}
+		err := dump(ctx, uri, output)
+		if err != nil {
+			return err.Error(), err
+		}
+		return "", nil
+	})
+}
+
+// runFunc runs restic against the local copy at uri and returns the text
+// in which it reports missing packs.
+type runFunc func(ctx context.Context, uri string) (string, error)
+
+// errFatal marks an error of run that must not lead to another round.
+type errFatal struct{ error }
+
+// wholePacks copies config, keys, index and snapshots into workDir/repo and
+// runs run against that copy; while restic reports pack files missing, it
+// downloads them as whole files and runs again.
+func wholePacks(ctx context.Context, f packFetcher, workDir string, progress func(string), run runFunc) error {
 	if progress == nil {
 		progress = func(string) {}
 	}
@@ -153,6 +187,7 @@ func dumpWholePacks(ctx context.Context, dump dumpFunc, f packFetcher, workDir s
 	if err := os.MkdirAll(filepath.Join(mirror, "data"), 0o700); err != nil {
 		return err
 	}
+	progress("copying the repository index")
 	if err := f.CopyFile(ctx, "config", filepath.Join(mirror, "config")); err != nil {
 		return err
 	}
@@ -164,21 +199,21 @@ func dumpWholePacks(ctx context.Context, dump dumpFunc, f packFetcher, workDir s
 	fetched := map[string]bool{}
 	listed := map[string][]string{}
 	for round := 1; ; round++ {
-		if _, err := output.Seek(0, io.SeekStart); err != nil {
-			return err
-		}
-		if t, ok := output.(interface{ Truncate(int64) error }); ok {
-			if err := t.Truncate(0); err != nil {
-				return err
-			}
-		}
-		err := dump(ctx, mirror, output)
+		text, err := run(ctx, mirror)
 		if err == nil || ctx.Err() != nil {
 			return err
 		}
+		if fe, ok := err.(errFatal); ok {
+			return fe.error
+		}
+		seen := map[string]bool{}
 		var missing []string
-		for _, mm := range missingPackRe.FindAllStringSubmatch(err.Error(), -1) {
-			missing = append(missing, mm[1])
+		for _, mm := range missingPackRe.FindAllStringSubmatch(text, -1) {
+			id := mm[1] + mm[2]
+			if !seen[id] {
+				seen[id] = true
+				missing = append(missing, id)
+			}
 		}
 		if len(missing) == 0 || round >= maxWholePackRounds {
 			return err
@@ -188,9 +223,10 @@ func dumpWholePacks(ctx context.Context, dump dumpFunc, f packFetcher, workDir s
 			dir := path.Join("data", prefix[:2])
 			names, ok := listed[dir]
 			if !ok {
-				names, err = f.List(ctx, dir)
-				if err != nil {
-					return err
+				var lerr error
+				names, lerr = f.List(ctx, dir)
+				if lerr != nil {
+					return lerr
 				}
 				listed[dir] = names
 			}
@@ -209,17 +245,17 @@ func dumpWholePacks(ctx context.Context, dump dumpFunc, f packFetcher, workDir s
 			if fetched[full] {
 				continue
 			}
-			if err := f.CopyFile(ctx, path.Join(dir, full), filepath.Join(mirror, "data", prefix[:2], full)); err != nil {
-				return fmt.Errorf("downloading pack %s as a whole file failed: %w", full[:10], err)
+			if cerr := f.CopyFile(ctx, path.Join(dir, full), filepath.Join(mirror, "data", prefix[:2], full)); cerr != nil {
+				return fmt.Errorf("downloading pack %s as a whole file failed: %w", full[:10], cerr)
 			}
 			fetched[full] = true
 			added++
+			progress(fmt.Sprintf("%d whole pack %s downloaded", len(fetched), map[bool]string{true: "file", false: "files"}[len(fetched) == 1]))
 		}
 		if added == 0 {
 			// Every pack restic missed is here already: the failure is
 			// something else (e.g. a damaged pack).
 			return err
 		}
-		progress(fmt.Sprintf("%d whole pack %s downloaded", len(fetched), map[bool]string{true: "file", false: "files"}[len(fetched) == 1]))
 	}
 }
