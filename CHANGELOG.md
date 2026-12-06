@@ -11,7 +11,7 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
 - Database restore tests on rclone repositories: the second try downloads
   the needed pack files as whole files and reads the dump from a local
   copy, for FTP servers that fail partial reads while whole files work.
-  (#115)
+  FTP repositories use this on the first try. (#115, #116)
 - Repository setting "Max. simultaneous connections" (FTP form, MCP
   `options.max_connections`), stored in the repository configuration. For
   FTP it limits rclone's FTP sessions (default 3 for new FTP

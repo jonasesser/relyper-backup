@@ -436,8 +436,9 @@ restore test can run next to a backup. For other backends the option sets
 restic's `<backend>.connections`.
 Some FTP servers also fail reads of a part of a file (restic reads single
 blobs from the middle of a pack) while whole files download fine: a full
-read-data check passes, restores keep failing. For rclone repositories the
-second try of a database restore test therefore downloads the pack files
+read-data check passes, restores keep failing. For rclone repositories with an FTP
+remote the first try of a database restore test (for other rclone
+repositories the second) therefore downloads the pack files
 the dump needs as whole files (plus config, keys, index and snapshots)
 into the test's temporary folder and reads the dump from that local copy.
 This needs free space for the index and the needed packs (about the size

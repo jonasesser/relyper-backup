@@ -101,6 +101,23 @@ func (r *RepoOrchestrator) SupportsWholePacks() bool {
 	return rcloneRepoRe.MatchString(r.repoConfig.GetUri())
 }
 
+// PrefersWholePacks reports whether whole-pack reads should be the first
+// choice: rclone repositories whose remote is FTP (relyper #116), where
+// partial reads are known to fail on some servers.
+func (r *RepoOrchestrator) PrefersWholePacks() bool {
+	m := rcloneRepoRe.FindStringSubmatch(r.repoConfig.GetUri())
+	if m == nil {
+		return false
+	}
+	key := "RCLONE_CONFIG_" + strings.ToUpper(m[1]) + "_TYPE="
+	for _, e := range r.repoConfig.GetEnv() {
+		if strings.HasPrefix(e, key) && strings.EqualFold(strings.TrimSpace(e[len(key):]), "ftp") {
+			return true
+		}
+	}
+	return false
+}
+
 // DumpWholePacks writes snapshotPath of the snapshot to output like Dump,
 // but reads the repository from a local copy in workDir that holds only the
 // pack files the dump needs, each downloaded as a whole file. progress (may

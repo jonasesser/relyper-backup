@@ -316,26 +316,37 @@ func (s *Service) verifySource(ctx context.Context, lg *testLog, rec *VerifyReco
 		// times with a pause before calling the dump unreadable.
 		var err, lastErr error
 		failedTries := 0
-		wholePacks := repo.SupportsWholePacks()
+		// How each try reads the dump. relyper #115/#116: some FTP servers
+		// fail reads of a part of a file but serve whole files, so rclone
+		// repositories load the needed packs whole (FTP: on the first try).
+		modes := []string{"normal", "one", "one"}
+		if repo.PrefersWholePacks() {
+			modes = []string{"whole", "normal", "one"}
+		} else if repo.SupportsWholePacks() {
+			modes = []string{"normal", "whole", "one"}
+		}
 		for attempt := 1; attempt <= downloadAttempts; attempt++ {
+			mode := modes[min(attempt, len(modes))-1]
+			if attempt == 1 && mode == "whole" {
+				lg.Progress("loading the pack files the dump needs as whole files, then reading the dump locally")
+			}
 			var f *os.File
 			f, err = os.OpenFile(local, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
 			if err != nil {
 				return 0, err
 			}
 			dctx, cancel := context.WithTimeout(ctx, downloadTimeout)
-			if attempt == 1 {
-				err = repo.Dump(dctx, src.run.snapshot.Id, path.Join(src.dir, d.File), f)
-			} else if attempt == 2 && wholePacks {
-				// relyper #115: some FTP servers fail reads of a part of a
-				// file but serve whole files; load the needed packs whole.
+			switch mode {
+			case "whole":
 				work := filepath.Join(tmp, "whole-packs")
 				err = repo.DumpWholePacks(dctx, src.run.snapshot.Id, path.Join(src.dir, d.File), work, f, lg.Progress)
 				_ = os.RemoveAll(work)
-			} else {
-				// relyper #103: later tries read one piece at a time; some
-				// FTP servers refuse parallel reads of the same pack.
+			case "one":
+				// relyper #103: read one piece at a time; some FTP servers
+				// refuse parallel reads of the same pack.
 				err = repo.DumpOneAtATime(dctx, src.run.snapshot.Id, path.Join(src.dir, d.File), f)
+			default:
+				err = repo.Dump(dctx, src.run.snapshot.Id, path.Join(src.dir, d.File), f)
 			}
 			timedOut := dctx.Err() == context.DeadlineExceeded
 			cancel()
@@ -352,10 +363,13 @@ func (s *Service) verifySource(ctx context.Context, lg *testLog, rec *VerifyReco
 			case <-ctx.Done():
 			case <-time.After(downloadPause):
 			}
-			if attempt+1 == 2 && wholePacks {
+			switch modes[min(attempt+1, len(modes))-1] {
+			case "whole":
 				lg.Stagef("%s: downloading the pack files of the dump as whole files, then reading the dump locally (try %d of %d)", name, attempt+1, downloadAttempts)
-			} else {
+			case "one":
 				lg.Stagef("%s: downloading the dump again, one piece at a time (try %d of %d)", name, attempt+1, downloadAttempts)
+			default:
+				lg.Stagef("%s: downloading the dump again (try %d of %d)", name, attempt+1, downloadAttempts)
 			}
 		}
 		if err == nil && failedTries > 0 {

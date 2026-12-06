@@ -122,3 +122,22 @@ func TestDumpWholePacks(t *testing.T) {
 	}
 	t.Logf("downloaded %d of %d packs in %d rounds", len(f.files), total, len(steps)+1)
 }
+
+func TestPrefersWholePacks(t *testing.T) {
+	for _, tc := range []struct {
+		uri    string
+		env    []string
+		prefer bool
+		can    bool
+	}{
+		{"rclone:myftp:backups", []string{"RCLONE_CONFIG_MYFTP_TYPE=ftp"}, true, true},
+		{"rclone:drive:x", []string{"RCLONE_CONFIG_DRIVE_TYPE=drive"}, false, true},
+		{"sftp:u123456@backup.example.com:/r", nil, false, false},
+		{"/data/repo", nil, false, false},
+	} {
+		r := &RepoOrchestrator{repoConfig: &v1.Repo{Uri: tc.uri, Env: tc.env}}
+		if r.PrefersWholePacks() != tc.prefer || r.SupportsWholePacks() != tc.can {
+			t.Errorf("%s: prefer=%v can=%v", tc.uri, r.PrefersWholePacks(), r.SupportsWholePacks())
+		}
+	}
+}
