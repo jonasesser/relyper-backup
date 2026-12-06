@@ -66,6 +66,9 @@ type body struct {
 	Block      bool  `json:"block"`
 	// Token for locks/remove: the set of locks the user confirmed.
 	Token string `json:"token"`
+	// Password for repo-key/check (relyper #114). Used once, never stored,
+	// logged or returned.
+	Password string `json:"password"`
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -173,6 +176,17 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		respond(w, res, err)
+	case get && route == "repo-key":
+		// relyper #114: time and result of the latest key check.
+		rec, err := h.Infra.RepoKeyCheck(r.URL.Query().Get("repo"))
+		respond(w, map[string]any{"repo": r.URL.Query().Get("repo"), "last_check": rec}, err)
+	case !get && route == "repo-key/check":
+		rec, err := h.Infra.CheckRepoKey(ctx, b.Repo, b.Password, user(r))
+		if errors.Is(err, infra.ErrKeyCheckLimit) {
+			fail(w, http.StatusTooManyRequests, err)
+			return
+		}
+		respond(w, rec, err)
 	case !get && route == "restore/stage":
 		res, err := h.Infra.StageAppRestore(ctx, b.App, user(r))
 		respond(w, res, err)

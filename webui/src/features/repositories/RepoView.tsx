@@ -31,6 +31,7 @@ import {
 } from "../../../gen/ts/v1/service_pb";
 import { backrestService } from "../../api/client";
 import { SpinButton } from "../../components/common/SpinButton";
+import { RepoKeyCheck } from "../../relyper/infra/RepoKeyCheck"; // relyper
 import { useConfig } from "../../app/provider";
 import { formatErrorAlert, alerts } from "../../components/common/Alerts";
 import { useShowModal } from "../../components/common/ModalManager";
@@ -193,6 +194,9 @@ export const RepoView = ({
           </MenuRoot>
         </Group>
       </Flex>
+
+      {/* relyper: check the repository password (main key) */}
+      <RepoKeyCheck repo={repo.id} />
 
       <TabsRoot defaultValue="tree" lazyMount>
         <TabsList>

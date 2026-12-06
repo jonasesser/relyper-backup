@@ -34,6 +34,7 @@ import (
 	"github.com/garethgeorge/backrest/internal/relyper/dbdump"
 	"github.com/garethgeorge/backrest/internal/relyper/discovery"
 	"github.com/garethgeorge/backrest/internal/relyper/docker"
+	"github.com/garethgeorge/backrest/pkg/restic"
 	"go.uber.org/zap"
 )
 
@@ -128,6 +129,10 @@ type Service struct {
 	lastNote map[string]time.Time
 	notified map[string]string // app ID -> coverage state last notified
 	storage  map[string]StorageInfo
+	// keyAttempts are the times of recent key checks per repository (#114).
+	keyAttempts map[string][]time.Time
+	// keyCheck runs the password test; tests replace it.
+	keyCheck func(ctx context.Context, repoID, password string) ([]restic.KeyInfo, error)
 }
 
 // New creates the service. Docker is optional: without it, discovery reports
@@ -219,6 +224,8 @@ func (s *Service) unlock(key string) {
 type state struct {
 	Verifications map[string][]VerifyRecord      `json:"verifications"` // by app ID
 	RestoreTests  map[string][]RestoreTestRecord `json:"restore_tests"` // by plan ID
+	// KeyChecks is the latest key check per repository ID (#114).
+	KeyChecks map[string]KeyCheckRecord `json:"key_checks,omitempty"`
 }
 
 type store struct {
@@ -280,6 +287,23 @@ func (s *store) addRestoreTest(r RestoreTestRecord) error {
 	}
 	s.st.RestoreTests[r.Plan] = list
 	return s.saveLocked()
+}
+
+func (s *store) setKeyCheck(r KeyCheckRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.st.KeyChecks == nil {
+		s.st.KeyChecks = map[string]KeyCheckRecord{}
+	}
+	s.st.KeyChecks[r.Repo] = r
+	return s.saveLocked()
+}
+
+func (s *store) keyCheck(repo string) (KeyCheckRecord, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.st.KeyChecks[repo]
+	return r, ok
 }
 
 func (s *store) verifications(app string) []VerifyRecord {

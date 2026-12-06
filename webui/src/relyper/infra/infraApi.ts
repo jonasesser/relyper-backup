@@ -4,6 +4,21 @@ import { backendUrl } from "../../state/buildcfg";
 
 const tokenKey = "backrest-ui-authToken";
 
+// relyper #114: result of a key check (never contains the password).
+export type KeyCheck = {
+  repo: string;
+  at: string;
+  by?: string;
+  ok: boolean;
+  same_as_server?: boolean;
+  key_id?: string;
+  key_user?: string;
+  key_host?: string;
+  key_created?: string;
+  keys?: number;
+  message: string;
+};
+
 export type DataItem = {
   service: string;
   kind:
@@ -664,6 +679,13 @@ export const infraApi = {
       "locks/remove",
       { repo, token },
     ),
+  // relyper #114: check that a password opens the repository.
+  repoKeyCheck: (repo: string) =>
+    call<{ repo: string; last_check: KeyCheck | null }>(
+      "repo-key?repo=" + encodeURIComponent(repo),
+    ),
+  checkRepoKey: (repo: string, password: string) =>
+    call<KeyCheck>("repo-key/check", { repo, password }),
   setTags: (app: string, tags: string[]) =>
     call<{ app: string; tags: string[] }>("tags/set", { app, tags }),
   setSkip: (app: string, service: string, database: string, skip: boolean) =>

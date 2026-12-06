@@ -88,6 +88,7 @@ Details: `MCP.md`.
 | Recovery report / runbook | done | #21 – Markdown, no passwords; restore commands for the plain restic CLI |
 | Notifications on problems | done | #21 – shoutrrr URLs (`RELYPER_NOTIFY_URLS`) |
 | Guided production restore of an app | done | #43 – stage the latest snapshot into a new directory, then a runbook with the exact commands in restore order; replacing production data stays a manual step on the host |
+| Check the repository key | done | #114 – repository view: paste the password kept elsewhere, the server tests it read-only (`restic key list --no-lock`) and shows whether it opens the repository and whether it is the key Relyper Backup uses; only time and result are kept, max. 10 checks per repository and hour, admins only |
 
 ## Phase 6 – Product refinement (partial)
 
