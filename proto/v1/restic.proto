@@ -54,6 +54,15 @@ message BackupProgressStatusEntry {
   int64 files_done = 4;
   int64 bytes_done = 5;
   repeated string current_file = 6;
+
+  // relyper: live transfer figures (internal/relyper/livetransfer).
+  int64 seconds_elapsed = 1001;   // from restic
+  int64 seconds_remaining = 1002; // restic's estimate; 0 = none
+  double bytes_done_rate = 1003;  // bytes/s read and processed by restic
+  // bytes the storage server has acknowledged; unset when not measurable
+  optional int64 bytes_sent = 1004;
+  double bytes_sent_rate = 1005;  // bytes/s sent to the storage
+  int64 sent_idle_seconds = 1006; // how long nothing was sent; 0 = flowing
 }
 
 // BackupProgressSummary represents a the summary event emitted at the end of a backup stream.

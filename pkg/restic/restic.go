@@ -302,7 +302,7 @@ func runCommandWithProgress[T ProgressEntryValidator](ctx context.Context, r *Re
 		}
 	}()
 
-	cmdErr := cmd.Run()
+	cmdErr := relyperRun(ctx, cmd) // relyper: start hook (live transfer figures)
 	writer.Close()
 	wg.Wait()
 

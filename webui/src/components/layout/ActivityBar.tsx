@@ -1,11 +1,20 @@
 import { useEffect, useState } from "react";
 import { operationsStream } from "../../api/oplog";
 import { formatDuration } from "../../lib/formatting";
+import { Box } from "@chakra-ui/react";
+import { liveTransferText } from "../../relyper/progress/liveFigures"; // relyper
 import { Operation, OperationStatus } from "../../../gen/ts/v1/operations_pb";
 import {
   displayTypeToString,
   getTypeForDisplay,
 } from "../../api/flowDisplayAggregator";
+
+// relyper: upload speed etc. of a running backup (src/relyper/progress).
+const liveText = (op: Operation) =>
+  op.op.case === "operationBackup" &&
+  op.op.value.lastStatus?.entry.case === "status"
+    ? liveTransferText(op.op.value.lastStatus.entry.value)
+    : "";
 
 export const ActivityBar = () => {
   const [activeOperations, setActiveOperations] = useState<Operation[]>([]);
@@ -59,6 +68,12 @@ export const ActivityBar = () => {
           <span key={idx} style={{ marginRight: "2em" }}>
             {displayName} in progress for plan {op.planId} to {op.repoId} for{" "}
             {formatDuration(Date.now() - Number(op.unixTimeStartMs))}
+            {/* relyper: live figures, not on phones (no room in the bar) */}
+            {liveText(op) && (
+              <Box as="span" display={{ base: "none", md: "inline" }}>
+                {` · ${liveText(op)}`}
+              </Box>
+            )}
           </span>
         );
       })}

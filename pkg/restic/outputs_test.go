@@ -51,6 +51,8 @@ func TestReadVerboseBackupProgressEntries(t *testing.T) {
 			FilesDone:    1,
 			TotalBytes:   27557,
 			CurrentFiles: []string{"/cur/file.txt"},
+			// relyper: seconds_elapsed is parsed for the live progress view
+			SecondsElapsed: 8,
 		},
 		{
 			MessageType: "verbose_status",

@@ -112,6 +112,9 @@ type BackupProgressEntry struct {
 	TotalBytes   int64    `json:"total_bytes"`
 	BytesDone    int64    `json:"bytes_done"`
 	CurrentFiles []string `json:"current_files"`
+	// relyper: time figures of restic's status message (live progress)
+	SecondsElapsed   int64 `json:"seconds_elapsed"`
+	SecondsRemaining int64 `json:"seconds_remaining"`
 
 	// Verbose status fields
 	Action string `json:"action"`

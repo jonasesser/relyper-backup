@@ -12,8 +12,9 @@ import (
 	"github.com/garethgeorge/backrest/internal/metric"
 	"github.com/garethgeorge/backrest/internal/oplog"
 	"github.com/garethgeorge/backrest/internal/protoutil"
-	"github.com/garethgeorge/backrest/internal/relyper/quota"      // relyper: storage limit
-	"github.com/garethgeorge/backrest/internal/relyper/stallwatch" // relyper: stop hung backups
+	"github.com/garethgeorge/backrest/internal/relyper/livetransfer" // relyper: live transfer figures
+	"github.com/garethgeorge/backrest/internal/relyper/quota"        // relyper: storage limit
+	"github.com/garethgeorge/backrest/internal/relyper/stallwatch"   // relyper: stop hung backups
 	"github.com/garethgeorge/backrest/pkg/restic"
 	"go.uber.org/zap"
 )
@@ -175,11 +176,14 @@ func (t *BackupTask) Run(ctx context.Context, st ScheduledTask, runner TaskRunne
 	// later operation.
 	var stall *stallwatch.Watch
 	var otherMessages int64
+	// relyper: upload and processing speed for the live view
+	// (internal/relyper/livetransfer); one meter per restic process.
+	var meter *livetransfer.Meter
 	progress := func(entry *restic.BackupProgressEntry) {
 		if entry.MessageType != "status" {
 			otherMessages++
 		}
-		stall.Report(stallwatch.Progress{FilesDone: entry.FilesDone, BytesDone: entry.BytesDone, TotalFiles: entry.TotalFiles, TotalBytes: entry.TotalBytes, Other: otherMessages})
+		stall.Report(stallwatch.Progress{FilesDone: entry.FilesDone, BytesDone: entry.BytesDone, TotalFiles: entry.TotalFiles, TotalBytes: entry.TotalBytes, Other: otherMessages, Sent: meter.SentBytes()})
 		sendWg.Wait()
 		if entry.MessageType == "status" {
 			// prevents flickering output when a status entry omits the CurrentFiles property. Largely cosmetic.
@@ -190,6 +194,8 @@ func (t *BackupTask) Run(ctx context.Context, st ScheduledTask, runner TaskRunne
 			}
 
 			backupOp.OperationBackup.LastStatus = protoutil.BackupProgressEntryToProto(entry)
+			meter.Processed(entry.BytesDone)                                                         // relyper
+			livetransfer.Fill(backupOp.OperationBackup.LastStatus.GetStatus(), entry, meter.Stats()) // relyper
 		} else if entry.MessageType == "error" {
 			l.Warn("error processing item", zap.String("item", entry.Item), zap.Any("error", entry.Error))
 			fileErrorCount++
@@ -226,9 +232,12 @@ func (t *BackupTask) Run(ctx context.Context, st ScheduledTask, runner TaskRunne
 	for attempt := 1; ; attempt++ { // relyper: retry a stalled backup
 		var backupCtx context.Context
 		backupCtx, stall = stallwatch.Start(ctx, stallwatch.Limit())
+		meter = livetransfer.New()                                // relyper
+		backupCtx = restic.WithStartHook(backupCtx, meter.Attach) // relyper
 		summary, err = repo.Backup(backupCtx, plan, t.dryRun, progress)
 		sendWg.Wait()
 		stall.Stop()
+		meter.Stop() // relyper
 		if !stall.Fired() || attempt >= stallwatch.Attempts || ctx.Err() != nil {
 			err = stall.Explain(err, attempt)
 			if err == nil && attempt > 1 {

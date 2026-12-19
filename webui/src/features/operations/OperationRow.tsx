@@ -64,6 +64,7 @@ import { useReposByGuid } from "../../app/provider";
 import { OperationListView } from "./OperationListView";
 import * as m from "../../paraglide/messages";
 import { FormModal } from "../../components/common/FormModal";
+import { LiveTransferDetails } from "../../relyper/progress/LiveTransfer"; // relyper
 
 const ConfirmMenuItem = ({
   onConfirm,
@@ -681,6 +682,7 @@ const BackupOperationStatus = ({
             </Text>
           </Box>
         </SimpleGrid>
+        <LiveTransferDetails status={st} /> {/* relyper: upload speed etc. */}
         {st.currentFile && st.currentFile.length > 0 && (
           <Box mt={2}>
             <Text fontWeight="bold">{m.op_row_current_files()}</Text>

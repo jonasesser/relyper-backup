@@ -394,14 +394,22 @@ func (*BackupProgressEntry_Summary) isBackupProgressEntry_Entry() {}
 type BackupProgressStatusEntry struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// See https://restic.readthedocs.io/en/stable/075_scripting.html#id1
-	PercentDone   float64  `protobuf:"fixed64,1,opt,name=percent_done,json=percentDone,proto3" json:"percent_done,omitempty"` // 0.0 - 1.0
-	TotalFiles    int64    `protobuf:"varint,2,opt,name=total_files,json=totalFiles,proto3" json:"total_files,omitempty"`
-	TotalBytes    int64    `protobuf:"varint,3,opt,name=total_bytes,json=totalBytes,proto3" json:"total_bytes,omitempty"`
-	FilesDone     int64    `protobuf:"varint,4,opt,name=files_done,json=filesDone,proto3" json:"files_done,omitempty"`
-	BytesDone     int64    `protobuf:"varint,5,opt,name=bytes_done,json=bytesDone,proto3" json:"bytes_done,omitempty"`
-	CurrentFile   []string `protobuf:"bytes,6,rep,name=current_file,json=currentFile,proto3" json:"current_file,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	PercentDone float64  `protobuf:"fixed64,1,opt,name=percent_done,json=percentDone,proto3" json:"percent_done,omitempty"` // 0.0 - 1.0
+	TotalFiles  int64    `protobuf:"varint,2,opt,name=total_files,json=totalFiles,proto3" json:"total_files,omitempty"`
+	TotalBytes  int64    `protobuf:"varint,3,opt,name=total_bytes,json=totalBytes,proto3" json:"total_bytes,omitempty"`
+	FilesDone   int64    `protobuf:"varint,4,opt,name=files_done,json=filesDone,proto3" json:"files_done,omitempty"`
+	BytesDone   int64    `protobuf:"varint,5,opt,name=bytes_done,json=bytesDone,proto3" json:"bytes_done,omitempty"`
+	CurrentFile []string `protobuf:"bytes,6,rep,name=current_file,json=currentFile,proto3" json:"current_file,omitempty"`
+	// relyper: live transfer figures (internal/relyper/livetransfer).
+	SecondsElapsed   int64   `protobuf:"varint,1001,opt,name=seconds_elapsed,json=secondsElapsed,proto3" json:"seconds_elapsed,omitempty"`       // from restic
+	SecondsRemaining int64   `protobuf:"varint,1002,opt,name=seconds_remaining,json=secondsRemaining,proto3" json:"seconds_remaining,omitempty"` // restic's estimate; 0 = none
+	BytesDoneRate    float64 `protobuf:"fixed64,1003,opt,name=bytes_done_rate,json=bytesDoneRate,proto3" json:"bytes_done_rate,omitempty"`       // bytes/s read and processed by restic
+	// bytes the storage server has acknowledged; unset when not measurable
+	BytesSent       *int64  `protobuf:"varint,1004,opt,name=bytes_sent,json=bytesSent,proto3,oneof" json:"bytes_sent,omitempty"`
+	BytesSentRate   float64 `protobuf:"fixed64,1005,opt,name=bytes_sent_rate,json=bytesSentRate,proto3" json:"bytes_sent_rate,omitempty"`      // bytes/s sent to the storage
+	SentIdleSeconds int64   `protobuf:"varint,1006,opt,name=sent_idle_seconds,json=sentIdleSeconds,proto3" json:"sent_idle_seconds,omitempty"` // how long nothing was sent; 0 = flowing
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *BackupProgressStatusEntry) Reset() {
@@ -474,6 +482,48 @@ func (x *BackupProgressStatusEntry) GetCurrentFile() []string {
 		return x.CurrentFile
 	}
 	return nil
+}
+
+func (x *BackupProgressStatusEntry) GetSecondsElapsed() int64 {
+	if x != nil {
+		return x.SecondsElapsed
+	}
+	return 0
+}
+
+func (x *BackupProgressStatusEntry) GetSecondsRemaining() int64 {
+	if x != nil {
+		return x.SecondsRemaining
+	}
+	return 0
+}
+
+func (x *BackupProgressStatusEntry) GetBytesDoneRate() float64 {
+	if x != nil {
+		return x.BytesDoneRate
+	}
+	return 0
+}
+
+func (x *BackupProgressStatusEntry) GetBytesSent() int64 {
+	if x != nil && x.BytesSent != nil {
+		return *x.BytesSent
+	}
+	return 0
+}
+
+func (x *BackupProgressStatusEntry) GetBytesSentRate() float64 {
+	if x != nil {
+		return x.BytesSentRate
+	}
+	return 0
+}
+
+func (x *BackupProgressStatusEntry) GetSentIdleSeconds() int64 {
+	if x != nil {
+		return x.SentIdleSeconds
+	}
+	return 0
 }
 
 // BackupProgressSummary represents a the summary event emitted at the end of a backup stream.
@@ -886,7 +936,7 @@ const file_v1_restic_proto_rawDesc = "" +
 	"\x13BackupProgressEntry\x127\n" +
 	"\x06status\x18\x01 \x01(\v2\x1d.v1.BackupProgressStatusEntryH\x00R\x06status\x125\n" +
 	"\asummary\x18\x02 \x01(\v2\x19.v1.BackupProgressSummaryH\x00R\asummaryB\a\n" +
-	"\x05entry\"\xe1\x01\n" +
+	"\x05entry\"\xec\x03\n" +
 	"\x19BackupProgressStatusEntry\x12!\n" +
 	"\fpercent_done\x18\x01 \x01(\x01R\vpercentDone\x12\x1f\n" +
 	"\vtotal_files\x18\x02 \x01(\x03R\n" +
@@ -897,7 +947,15 @@ const file_v1_restic_proto_rawDesc = "" +
 	"files_done\x18\x04 \x01(\x03R\tfilesDone\x12\x1d\n" +
 	"\n" +
 	"bytes_done\x18\x05 \x01(\x03R\tbytesDone\x12!\n" +
-	"\fcurrent_file\x18\x06 \x03(\tR\vcurrentFile\"\xf8\x03\n" +
+	"\fcurrent_file\x18\x06 \x03(\tR\vcurrentFile\x12(\n" +
+	"\x0fseconds_elapsed\x18\xe9\a \x01(\x03R\x0esecondsElapsed\x12,\n" +
+	"\x11seconds_remaining\x18\xea\a \x01(\x03R\x10secondsRemaining\x12'\n" +
+	"\x0fbytes_done_rate\x18\xeb\a \x01(\x01R\rbytesDoneRate\x12#\n" +
+	"\n" +
+	"bytes_sent\x18\xec\a \x01(\x03H\x00R\tbytesSent\x88\x01\x01\x12'\n" +
+	"\x0fbytes_sent_rate\x18\xed\a \x01(\x01R\rbytesSentRate\x12+\n" +
+	"\x11sent_idle_seconds\x18\xee\a \x01(\x03R\x0fsentIdleSecondsB\r\n" +
+	"\v_bytes_sent\"\xf8\x03\n" +
 	"\x15BackupProgressSummary\x12\x1b\n" +
 	"\tfiles_new\x18\x01 \x01(\x03R\bfilesNew\x12#\n" +
 	"\rfiles_changed\x18\x02 \x01(\x03R\ffilesChanged\x12)\n" +
@@ -984,6 +1042,7 @@ func file_v1_restic_proto_init() {
 		(*BackupProgressEntry_Status)(nil),
 		(*BackupProgressEntry_Summary)(nil),
 	}
+	file_v1_restic_proto_msgTypes[4].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{

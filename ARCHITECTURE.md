@@ -66,6 +66,7 @@ is planned but not built is marked as such; `ROADMAP.md` tracks it.
 | `internal/relyper/mcpapi` | Wiring into the HTTP server and the `relyper.v1.RelyperMcp` service for the web UI (tokens, approvals, audit). |
 | `internal/relyper/tenant` | Customers (tenants) for backup as a service: store `<data>/relyper/tenants.json`, assignments of plans and repositories, portal gate (tenant claim and customer roles). |
 | `internal/relyper/portal` | Customer portal API `/relyper/portal/api/` (own authentication with portal sessions), operator API `/relyper/tenants/`, SMTP notifications per tenant, own storage, recovery kits and key escrow. See `CUSTOMERS.md` and `docs/CONCEPT-MULTITENANT.md`. |
+| `internal/relyper/livetransfer` | Live figures of a running backup: bytes the storage server has acknowledged on the TCP connections of restic and its helpers (rclone, ssh), read via Linux `sock_diag`; upload and read speed over 10 s, time since data last left. Sent as extra fields of `BackupProgressStatusEntry` with every operation update; unknown (never estimated) where it cannot be measured. |
 | `cmd/relyper-escrow` | Offline tool for the operator's escrow key pair. |
 | `proto/relyper/v1` | Relyper API definitions, separate from upstream's `v1` package. |
 
@@ -103,7 +104,10 @@ translation files stay untouched.
    process per repository at a time), streaming progress into the oplog.
 3. Hooks fire on start/end/error. On success, the retention policy is applied
    (`restic forget`), and prune/check run on their own schedules.
-4. The UI receives operation events over a server stream and updates live.
+4. The UI receives operation events over a server stream and updates live
+   (Connect server streaming over HTTP, one shared stream per browser; a
+   running backup sends an update about once a second, including the live
+   transfer figures of `internal/relyper/livetransfer`).
 
 ## SFTP repositories
 

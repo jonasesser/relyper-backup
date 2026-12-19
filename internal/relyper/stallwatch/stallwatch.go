@@ -51,10 +51,14 @@ func Limit() time.Duration {
 }
 
 // Progress is what the watch compares between two restic status messages.
-// Other counts non-status messages (errors, verbose status, summary).
+// Other counts non-status messages (errors, verbose status, summary). Sent
+// is what the storage has received (internal/relyper/livetransfer, -1 when
+// unknown): while an upload to a slow storage is still moving, restic's own
+// counters can stand still for many minutes, and that is not a stall.
 type Progress struct {
 	FilesDone, BytesDone, TotalFiles, TotalBytes int64
 	Other                                        int64
+	Sent                                         int64
 }
 
 // Watch tracks the progress of one backup.

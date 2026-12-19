@@ -8,6 +8,16 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
 
 ### Added
 
+- Live transfer figures for running backups: upload speed, bytes that have
+  reached the storage, restic's read speed, elapsed and remaining time. They
+  show in the operation details, the plan cards on the dashboard, the
+  operation list and the status bar, and update about once a second over
+  the existing event stream. A warning appears when nothing has been sent
+  for a minute. The upload is measured from the storage server's TCP
+  acknowledgements (Linux), so a slow upload can be told from a hung one
+  even while restic's own counters stand still. The stall watch (#127,
+  #128) counts sent bytes as progress, so a slow but moving upload is no
+  longer cancelled. (#130)
 - A backup that makes no progress for 5 minutes is stopped and started
   again, 3 attempts in all (`RELYPER_BACKUP_STALL_MINUTES`, 0 = off). A
   hung upload used to wait forever and block every later backup. MCP

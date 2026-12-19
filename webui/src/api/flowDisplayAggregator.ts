@@ -5,6 +5,7 @@ import {
   normalizeSnapshotId,
 } from "../lib/formatting";
 import * as m from "../paraglide/messages";
+import { liveTransferText } from "../relyper/progress/liveFigures"; // relyper
 
 export enum DisplayType {
   UNKNOWN,
@@ -88,6 +89,9 @@ export const displayInfoForFlow = (ops: Operation[]): FlowDisplayInfo => {
                 total: totalBytes,
               }),
             );
+            // relyper: upload speed and bytes sent (src/relyper/progress)
+            const live = liveTransferText(lastStatus.entry.value);
+            if (live) info.subtitleComponents.push(live);
           } else if (lastStatus.entry.case === "summary") {
             const totalBytes = formatBytes(
               Number(lastStatus.entry.value.totalBytesProcessed),

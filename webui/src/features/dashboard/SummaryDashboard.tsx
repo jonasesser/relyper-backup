@@ -43,6 +43,8 @@ import { useConfig } from "../../app/provider";
 import { useSyncStates } from "../../state/peerStates";
 import * as m from "../../paraglide/messages";
 import { HistoryStrip } from "./HistoryStrip";
+import { BackupProgressStatusEntry } from "../../../gen/ts/v1/restic_pb"; // relyper
+import { LiveTransferLine } from "../../relyper/progress/LiveTransfer"; // relyper
 
 // ─── helpers ────────────────────────────────────────────────────────────────
 
@@ -306,6 +308,7 @@ interface LiveProgress {
   pct: number;
   done: number;
   total: number;
+  status: BackupProgressStatusEntry; // relyper: live transfer figures
 }
 
 // Pulls live backup progress out of a backup operation, if it carries any.
@@ -317,6 +320,7 @@ function progressFromOp(op: Operation): LiveProgress | null {
     pct: Math.round(entry.value.percentDone * 100),
     done: Number(entry.value.bytesDone),
     total: Number(entry.value.totalBytes),
+    status: entry.value, // relyper
   };
 }
 
@@ -520,6 +524,7 @@ const PlanCard = ({
                   : m.dashboard_card_progress_pct({ pct: progress.pct })
                 : m.dashboard_card_progress_scanning()}
             </Text>
+            <LiveTransferLine status={progress?.status} /> {/* relyper */}
           </>
         )}
 
