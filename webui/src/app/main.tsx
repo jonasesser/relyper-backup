@@ -8,6 +8,12 @@ import "react-js-cron/dist/styles.css";
 
 import { HashRouter } from "react-router";
 import { AppProvider } from "./provider";
+// relyper: recover from an expired sign-in or an old build (#129)
+import { AppErrorBoundary } from "../relyper/app/AppErrorBoundary";
+import { SessionWatch } from "../relyper/app/SessionWatch";
+import { installChunkReload } from "../relyper/app/session";
+
+installChunkReload(); // relyper
 
 // relyper: the customer portal (#/portal) is a separate screen without the operator UI.
 const PortalApp = React.lazy(() => import("../relyper/portal/PortalApp"));
@@ -28,16 +34,19 @@ const el = document.querySelector("#app");
 el &&
   createRoot(el).render(
     <React.StrictMode>
-      <Root>
-        {isPortal ? (
-          <React.Suspense fallback={null}>
-            <PortalApp />
-          </React.Suspense>
-        ) : (
-          <HashRouter>
-            <App />
-          </HashRouter>
-        )}
-      </Root>
+      <AppErrorBoundary>
+        <Root>
+          {isPortal ? (
+            <React.Suspense fallback={null}>
+              <PortalApp />
+            </React.Suspense>
+          ) : (
+            <HashRouter>
+              <SessionWatch />
+              <App />
+            </HashRouter>
+          )}
+        </Root>
+      </AppErrorBoundary>
     </React.StrictMode>,
   );
