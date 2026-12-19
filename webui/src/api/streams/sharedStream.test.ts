@@ -354,3 +354,77 @@ describe("sharedStream — fallback mode (no Web Locks)", () => {
     delete (document as unknown as { hidden?: unknown }).hidden;
   });
 });
+
+// relyper: a lock request that fails at once must not spin the tab (#131).
+describe("sharedStream — failing Web Locks", () => {
+  const installFailingLocks = (name: string) => {
+    const request = vi.fn(() => Promise.reject(new DOMException("x", name)));
+    Object.defineProperty(navigator, "locks", {
+      value: { request },
+      configurable: true,
+      writable: true,
+    });
+    return request;
+  };
+
+  afterEach(() => vi.useRealTimers());
+
+  it("waits between rejected lock requests and then streams in this tab", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const request = installFailingLocks("InvalidStateError");
+    const connect = vi.fn((signal: AbortSignal) =>
+      (async function* () {
+        yield { id: 7 };
+        await openUntilAborted(signal);
+      })(),
+    );
+    const stream = createSharedStream<Msg>({
+      name: "fail1",
+      connect,
+      encode,
+      decode,
+    });
+    const sub = spySubscriber();
+    const dispose = stream.subscribe(sub);
+
+    // Without the pause this would loop forever inside microtasks.
+    await vi.advanceTimersByTimeAsync(0);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(connect).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(request).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(request).toHaveBeenCalledTimes(3);
+    // Third error: stream without the lock.
+    await vi.waitFor(() =>
+      expect(sub.onMessage).toHaveBeenCalledWith({ id: 7 }),
+    );
+    expect(connect).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(request).toHaveBeenCalledTimes(3);
+    dispose();
+  });
+
+  it("keeps retrying slowly when requests are aborted at once", async () => {
+    vi.useFakeTimers();
+    const request = installFailingLocks("AbortError");
+    const stream = createSharedStream<Msg>({
+      name: "fail2",
+      connect: vi.fn(),
+      encode,
+      decode,
+    });
+    const dispose = stream.subscribe(spySubscriber());
+    await vi.advanceTimersByTimeAsync(5_500);
+    // About one request per second, not thousands.
+    expect(request.mock.calls.length).toBeGreaterThanOrEqual(5);
+    expect(request.mock.calls.length).toBeLessThanOrEqual(7);
+    dispose();
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(request.mock.calls.length).toBeLessThanOrEqual(7);
+  });
+});

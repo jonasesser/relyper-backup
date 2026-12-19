@@ -11,6 +11,10 @@ export const BACKGROUND_ELIGIBILITY_MS = 120_000;
 
 const DEFAULT_BACKOFF_MS = 5_000;
 
+// relyper: pause and fallback for a lock request that ends at once (#131).
+const ELECTION_MIN_ROUND_MS = 1_000;
+const ELECTION_MAX_LOCK_ERRORS = 3;
+
 export type StreamStatus = "live" | "reconnecting" | "offline";
 
 export interface StreamSubscriber<T> {
@@ -128,6 +132,12 @@ class SharedStreamImpl<T> implements SharedStream<T> {
   // --- leader election ----------------------------------------------------
 
   private async runElection(runSignal: AbortSignal) {
+    // relyper: a lock request that ends at once (rejected by the browser, or
+    // aborted while this tab is still eligible) made this loop re-request
+    // without ever yielding, which froze the whole tab: no clicks, no
+    // spinner, no reload (#131). Such rounds now wait before the next try,
+    // and after repeated lock errors this tab streams on its own.
+    let lockErrors = 0;
     while (!runSignal.aborted) {
       await this.eligibility.waitUntilEligible();
       if (runSignal.aborted) return;
@@ -138,6 +148,7 @@ class SharedStreamImpl<T> implements SharedStream<T> {
       // callback and releasing the lock. stop() also aborts it via
       // eligibility.stop(), so teardown unwinds a held lock too.
       const signal = this.eligibility.ineligibleSignal();
+      const started = Date.now();
       try {
         await navigator.locks.request(this.opts.name, { signal }, () =>
           this.leaderStreamLoop(signal),
@@ -145,9 +156,23 @@ class SharedStreamImpl<T> implements SharedStream<T> {
       } catch (err) {
         // AbortError just means we left the queue; otherwise log and re-contend.
         if ((err as Error)?.name !== "AbortError") {
+          lockErrors++;
           console.warn(`[sharedStream:${this.opts.name}] lock error`, err);
         }
       }
+      if (runSignal.aborted) return;
+      if (Date.now() - started >= ELECTION_MIN_ROUND_MS) {
+        lockErrors = 0;
+        continue;
+      }
+      if (lockErrors >= ELECTION_MAX_LOCK_ERRORS) {
+        console.warn(
+          `[sharedStream:${this.opts.name}] Web Locks keep failing, streaming in this tab only`,
+        );
+        await this.leaderStreamLoop(runSignal);
+        return;
+      }
+      await abortableDelay(ELECTION_MIN_ROUND_MS, runSignal);
     }
   }
 
@@ -221,7 +246,10 @@ class SharedStreamImpl<T> implements SharedStream<T> {
     try {
       sub.onConnectOrResync();
     } catch (e) {
-      console.warn(`[sharedStream:${this.opts.name}] onConnectOrResync threw`, e);
+      console.warn(
+        `[sharedStream:${this.opts.name}] onConnectOrResync threw`,
+        e,
+      );
     }
   }
 
@@ -234,7 +262,6 @@ class SharedStreamImpl<T> implements SharedStream<T> {
   private post(msg: BusMsg) {
     this.bc?.postMessage(msg);
   }
-
 }
 
 // Owns tab visibility and the hidden-eligibility timer, exposing the two things
