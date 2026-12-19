@@ -120,6 +120,7 @@ configurations and documentation keep working.
 | `RELYPER_HOST_PATH_MAP` | unset | Host paths mounted elsewhere in the container, e.g. `/srv=/sources/srv,/opt/data=/sources/opt`. |
 | `RELYPER_DUMP_DIR` | `<data>/relyper/dumps` | Where database dumps are written before the backup. |
 | `RELYPER_RESTORE_DIR` | `/restore` if mounted, else `<data>/relyper/restore` | Where the guided app restore (Infrastructure → Restore…) stages data. Mount it writable; never point it at production data. |
+| `RELYPER_BACKUP_STALL_MINUTES` | `30` | Stop a backup when restic reports no progress for that many minutes (the storage stopped answering); otherwise it waits forever and every later operation waits behind it. `0` turns the watch off. |
 | `RELYPER_COVERAGE_MAX_AGE_HOURS` | `48` | A snapshot older than this counts as stale. |
 | `RELYPER_VERIFY_INTERVAL_DAYS` | `7` | Automatic restore tests: file tests every that many days, database tests for every new snapshot and at least that often; `0` turns them off. |
 | `RELYPER_NOTIFY_URLS` | unset | Notification targets as [shoutrrr URLs](https://shoutrrr.nickfedor.com/), separated by spaces. |

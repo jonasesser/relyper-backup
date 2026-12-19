@@ -12,7 +12,8 @@ import (
 	"github.com/garethgeorge/backrest/internal/metric"
 	"github.com/garethgeorge/backrest/internal/oplog"
 	"github.com/garethgeorge/backrest/internal/protoutil"
-	"github.com/garethgeorge/backrest/internal/relyper/quota" // relyper: storage limit
+	"github.com/garethgeorge/backrest/internal/relyper/quota"      // relyper: storage limit
+	"github.com/garethgeorge/backrest/internal/relyper/stallwatch" // relyper: stop hung backups
 	"github.com/garethgeorge/backrest/pkg/restic"
 	"go.uber.org/zap"
 )
@@ -168,7 +169,16 @@ func (t *BackupTask) Run(ctx context.Context, st ScheduledTask, runner TaskRunne
 	lastSent := time.Now() // debounce progress updates, these can endup being very frequent.
 	var lastFiles []string
 	fileErrorCount := 0
-	summary, err := repo.Backup(ctx, plan, t.dryRun, func(entry *restic.BackupProgressEntry) {
+	// relyper: cancel the backup when restic reports no progress for the
+	// stall limit (internal/relyper/stallwatch), so a hung upload does not
+	// block every later operation.
+	backupCtx, stall := stallwatch.Start(ctx, stallwatch.Limit())
+	var otherMessages int64
+	summary, err := repo.Backup(backupCtx, plan, t.dryRun, func(entry *restic.BackupProgressEntry) {
+		if entry.MessageType != "status" {
+			otherMessages++
+		}
+		stall.Report(stallwatch.Progress{FilesDone: entry.FilesDone, BytesDone: entry.BytesDone, TotalFiles: entry.TotalFiles, TotalBytes: entry.TotalBytes, Other: otherMessages})
 		sendWg.Wait()
 		if entry.MessageType == "status" {
 			// prevents flickering output when a status entry omits the CurrentFiles property. Largely cosmetic.
@@ -212,6 +222,8 @@ func (t *BackupTask) Run(ctx context.Context, st ScheduledTask, runner TaskRunne
 		}()
 	})
 	sendWg.Wait()
+	stall.Stop()             // relyper
+	err = stall.Explain(err) // relyper
 
 	if summary == nil {
 		summary = &restic.BackupProgressEntry{}

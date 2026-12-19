@@ -96,7 +96,7 @@ type PlanStatus struct {
 	PlanID            string `json:"plan_id"`
 	Repo              string `json:"repo"`
 	Enabled           bool   `json:"enabled"`
-	State             string `json:"state" jsonschema:"ok, warning, failed, running, never_run or disabled"`
+	State             string `json:"state" jsonschema:"ok, warning, failed, running, overdue, never_run or disabled; overdue: a scheduled run is more than an hour late, usually because another operation in the repository hangs"`
 	LastBackup        string `json:"last_backup,omitempty"`
 	LastStatus        string `json:"last_status,omitempty"`
 	LastSnapshotID    string `json:"last_snapshot_id,omitempty"`
@@ -116,12 +116,14 @@ type BackupStatusOut struct {
 
 func (s *Server) planStatus(ctx context.Context, cfg *v1.Config, dash *v1.SummaryDashboardResponse, p *v1.Plan) PlanStatus {
 	ps := PlanStatus{PlanID: p.Id, Repo: p.Repo}
+	var nextMs int64
 	view := planView(p)
 	ps.Enabled = view.Enabled
 	if sm := summaryByID(dash.GetPlanSummaries(), p.Id); sm != nil {
 		ps.BackupsSuccess30d, ps.BackupsWarning30d, ps.BackupsFailed30d = sm.BackupsSuccessLast_30Days, sm.BackupsWarningLast_30Days, sm.BackupsFailed_30Days
 		ps.TotalSnapshots, ps.ProtectedBytes = sm.TotalSnapshots, sm.ProtectedBytes
 		ps.NextBackup = fmtMs(sm.NextBackupTimeMs)
+		nextMs = sm.NextBackupTimeMs
 	}
 	q := oplog.Query{}.SetInstanceID(cfg.Instance).SetPlanID(p.Id)
 	// Pending operations are the next scheduled runs, not results.
@@ -157,7 +159,16 @@ func (s *Server) planStatus(ctx context.Context, cfg *v1.Config, dash *v1.Summar
 	if !ps.Enabled && ps.State != "running" {
 		ps.State = "disabled"
 	}
+	if ps.Enabled && ps.State != "running" && planOverdue(nextMs, time.Now()) {
+		ps.State = "overdue"
+	}
 	return ps
+}
+
+// planOverdue reports whether the next scheduled run (Unix ms) is more than
+// an hour late: the scheduler queued it, but it did not start.
+func planOverdue(nextMs int64, now time.Time) bool {
+	return nextMs > 0 && now.Sub(time.UnixMilli(nextMs)) > time.Hour
 }
 
 // ---- repositories ----
