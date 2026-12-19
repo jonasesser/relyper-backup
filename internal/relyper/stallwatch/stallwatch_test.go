@@ -18,7 +18,7 @@ func TestFiresWithoutProgress(t *testing.T) {
 	if !w.Fired() || !errors.Is(context.Cause(ctx), ErrStalled) {
 		t.Fatalf("fired=%v cause=%v", w.Fired(), context.Cause(ctx))
 	}
-	if err := w.Explain(context.Canceled); err == nil || !errors.Is(err, context.Canceled) {
+	if err := w.Explain(context.Canceled, 3); err == nil || !errors.Is(err, context.Canceled) {
 		t.Fatalf("explain: %v", err)
 	}
 }
@@ -62,7 +62,7 @@ func TestOffAndStop(t *testing.T) {
 	if ctx.Err() == nil || w.Fired() {
 		t.Fatal("stop must release the context without firing")
 	}
-	if err := errors.New("x"); w.Explain(err) != err {
+	if err := errors.New("x"); w.Explain(err, 1) != err {
 		t.Fatal("explain changed an error of a watch that did not fire")
 	}
 }

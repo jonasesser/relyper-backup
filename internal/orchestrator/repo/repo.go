@@ -67,6 +67,10 @@ func NewRepoOrchestrator(config *v1.Config, repoConfig *v1.Repo, resticPath stri
 		opts = append(opts, restic.WithFlags(args...))
 	}
 
+	// relyper: fewer parallel rclone requests than the FTP session limit
+	// (relyper_ftpconns.go, #127).
+	opts = append(opts, relyperConnectionOptions(repoConfig)...)
+
 	// Resolve command prefix
 	if extraOpts, err := resolveCommandPrefix(repoConfig.GetCommandPrefix()); err != nil {
 		return nil, fmt.Errorf("resolve command prefix: %w", err)

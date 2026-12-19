@@ -169,12 +169,13 @@ func (t *BackupTask) Run(ctx context.Context, st ScheduledTask, runner TaskRunne
 	lastSent := time.Now() // debounce progress updates, these can endup being very frequent.
 	var lastFiles []string
 	fileErrorCount := 0
-	// relyper: cancel the backup when restic reports no progress for the
-	// stall limit (internal/relyper/stallwatch), so a hung upload does not
-	// block every later operation.
-	backupCtx, stall := stallwatch.Start(ctx, stallwatch.Limit())
+	// relyper: cancel restic when it reports no progress for the stall
+	// limit and try again, at most stallwatch.Attempts times
+	// (internal/relyper/stallwatch), so a hung upload does not block every
+	// later operation.
+	var stall *stallwatch.Watch
 	var otherMessages int64
-	summary, err := repo.Backup(backupCtx, plan, t.dryRun, func(entry *restic.BackupProgressEntry) {
+	progress := func(entry *restic.BackupProgressEntry) {
 		if entry.MessageType != "status" {
 			otherMessages++
 		}
@@ -220,10 +221,26 @@ func (t *BackupTask) Run(ctx context.Context, st ScheduledTask, runner TaskRunne
 			}
 			sendWg.Done()
 		}()
-	})
-	sendWg.Wait()
-	stall.Stop()             // relyper
-	err = stall.Explain(err) // relyper
+	}
+	var summary *restic.BackupProgressEntry
+	for attempt := 1; ; attempt++ { // relyper: retry a stalled backup
+		var backupCtx context.Context
+		backupCtx, stall = stallwatch.Start(ctx, stallwatch.Limit())
+		summary, err = repo.Backup(backupCtx, plan, t.dryRun, progress)
+		sendWg.Wait()
+		stall.Stop()
+		if !stall.Fired() || attempt >= stallwatch.Attempts || ctx.Err() != nil {
+			err = stall.Explain(err, attempt)
+			if err == nil && attempt > 1 {
+				op.DisplayMessage = stallwatch.RetriedMessage(attempt)
+			}
+			break
+		}
+		l.Warn("backup made no progress, trying again", zap.Int("attempt", attempt), zap.Duration("limit", stallwatch.Limit()))
+		if uerr := repo.UnlockIfAutoEnabled(ctx); uerr != nil {
+			l.Warn("auto unlock before retry failed", zap.Error(uerr))
+		}
+	}
 
 	if summary == nil {
 		summary = &restic.BackupProgressEntry{}

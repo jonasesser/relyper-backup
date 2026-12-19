@@ -73,6 +73,7 @@ Keep this list current; it is the merge checklist.
 | `pkg/restic/restic.go` (`commandWithContext`) | a cancelled restic command gets SIGINT instead of SIGKILL so it removes its lock (`pkg/restic/relyper_cancel.go`) | #84 |
 | `internal/orchestrator/repo/repo.go` | `UnlockIfAutoEnabled` always runs `restic unlock` (stale locks only), regardless of `auto_unlock` | #84 |
 | `internal/orchestrator/repo/repo.go` | `Forget` and `Prune` pass `--retry-lock 15m` (`relyperWaitForLock` in the Relyper-owned `relyper_lock.go`), so they wait for a lock instead of failing | #100 |
+| `internal/orchestrator/repo/repo.go` | `NewRepoOrchestrator` adds `-o rclone.connections=<limit-1>` for FTP repositories with a connection limit (`relyperConnectionOptions` in the Relyper-owned `relyper_ftpconns.go`), so rclone's FTP backend cannot deadlock | #128 |
 | `internal/orchestrator/repo/repo.go` | `Restore` of FTP repositories goes through `restoreWholePacks` (Relyper-owned `relyper_restorewhole.go`): needed packs are downloaded as whole files into a local copy | #117 |
 | `webui/src/features/repositories/AddRepoModal.tsx` (auto unlock) | auto-unlock toggle hidden (no effect any more) | #84 |
 | `pkg/restic/restic.go` | `toForgetFlags` adds `--keep-tag relyper-pinned` next to other keep rules; `ForgetSnapshot` refuses pinned snapshots (helpers in the Relyper-owned `pkg/restic/relyper_pin.go`; `internal/orchestrator/repo/relyper_pin.go` adds `SetPinned`) | #67 |
@@ -85,7 +86,7 @@ Keep this list current; it is the merge checklist.
 | `webui/src/features/plans/PlanView.tsx` | "Backup now" / dry run: "scheduled" right away; a lost connection (`isConnectionLost`, mobile Safari "Load failed") is not reported as a failed backup; "What this plan backs up" box (`webui/src/relyper/plans/PlanContents.tsx`) above the history | #81, #91 |
 | `webui/src/features/repositories/RepoView.tsx` | "Repository key" box above the tabs: check that a password opens the repository (`webui/src/relyper/infra/RepoKeyCheck.tsx`; server side in the Relyper-owned `pkg/restic/relyper_keycheck.go`, `internal/orchestrator/repo/relyper_keycheck.go`, `internal/relyper/infra/keycheck.go`) | #114 |
 | `internal/orchestrator/tasks/taskbackup.go` | `quota.Check` before the start hooks: a backup into a repository whose storage limit is reached (and set to stop backups) fails (`internal/relyper/quota`, limits in `internal/relyper/infra/limits.go`) | #90 |
-| `internal/orchestrator/tasks/taskbackup.go` | `stallwatch.Start` around `repo.Backup`: the backup is cancelled when restic reports no progress for `RELYPER_BACKUP_STALL_MINUTES` (`internal/relyper/stallwatch`) | #127 |
+| `internal/orchestrator/tasks/taskbackup.go` | `stallwatch.Start` around `repo.Backup`: when restic reports no progress for `RELYPER_BACKUP_STALL_MINUTES` the backup is cancelled and started again, 3 attempts in all (`internal/relyper/stallwatch`) | #127, #128 |
 | `internal/hook/types/command.go` | `hookpolicy.Check` before a command hook runs (`RELYPER_HOOK_COMMANDS`) | #38 |
 | `webui/project.inlang/settings.json` | vendored message-format plugin; messages read from `.relyper-messages/` | #3, #14 |
 | `webui/.gitignore`, `.dockerignore` | generated message catalogs; Docker build context | #11, #14 |

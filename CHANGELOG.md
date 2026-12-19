@@ -8,11 +8,11 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
 
 ### Added
 
-- A backup that makes no progress for 30 minutes is stopped
-  (`RELYPER_BACKUP_STALL_MINUTES`, 0 = off). A hung upload (seen with
-  rclone on FTP) used to wait forever and block every later backup. MCP
+- A backup that makes no progress for 5 minutes is stopped and started
+  again, 3 attempts in all (`RELYPER_BACKUP_STALL_MINUTES`, 0 = off). A
+  hung upload used to wait forever and block every later backup. MCP
   `get_backup_status` reports plans whose scheduled run is more than an
-  hour late as `overdue`. (#127)
+  hour late as `overdue`. (#127, #128)
 - Database restore tests on rclone repositories: the second try downloads
   the needed pack files as whole files and reads the dump from a local
   copy, for FTP servers that fail partial reads while whole files work.
@@ -197,6 +197,13 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
   `ssh-keyscan` and wrote whatever it got into `known_hosts`). (#12)
 
 ### Fixed
+
+- FTP repositories with a connection limit no longer hang during uploads:
+  restic now sends at most one request less than the limit. rclone's FTP
+  backend deadlocks when more requests wait for a session than it may
+  open, and restic's default of 5 against the limit of 3 stopped every
+  larger backup. The whole-pack download uses `--check-first` for the
+  same reason. (#128)
 
 - The dashboard shows a backup whose retention cleanup or hook failed as
   "backed up, with warnings" instead of plain green. On start, cleanups

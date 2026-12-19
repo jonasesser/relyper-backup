@@ -78,7 +78,7 @@ func (f *rcloneFetcher) remote(p string) string {
 
 // Few parallel transfers: such servers often allow only a few sessions.
 func (f *rcloneFetcher) CopyDir(ctx context.Context, remote, local string) error {
-	_, err := f.run(ctx, "copy", "--transfers", "2", "--checkers", "2", "--retries", "3", f.remote(remote), local)
+	_, err := f.run(ctx, "copy", "--check-first", "--transfers", "2", "--checkers", "2", "--retries", "3", f.remote(remote), local)
 	return err
 }
 

@@ -6,10 +6,12 @@
 // Backrest runs one operation at a time, so every later scheduled backup
 // waits behind it. The watch cancels the backup's context when restic has
 // reported no progress for the stall limit; restic then gets SIGINT, the
+// backup task starts it again, up to Attempts times in all; after that the
 // operation fails with a clear message and the queue moves on.
 //
-// The limit is RELYPER_BACKUP_STALL_MINUTES (default 30, 0 turns the watch
-// off).
+// The limit is RELYPER_BACKUP_STALL_MINUTES (default 5, 0 turns the watch
+// off). restic reports progress every second while it reads or uploads,
+// so minutes without any change mean it hangs.
 package stallwatch
 
 import (
@@ -27,7 +29,10 @@ import (
 const EnvVar = "RELYPER_BACKUP_STALL_MINUTES"
 
 // DefaultLimit is used when EnvVar is not set or invalid.
-const DefaultLimit = 30 * time.Minute
+const DefaultLimit = 5 * time.Minute
+
+// Attempts is how often a stalled backup is run in all before it fails.
+const Attempts = 3
 
 // ErrStalled is the cause of the context cancellation when the watch fires.
 var ErrStalled = errors.New("backup made no progress")
@@ -133,10 +138,15 @@ func (w *Watch) Fired() bool {
 
 // Explain wraps err from a backup the watch cancelled with a message that
 // says what happened; other errors are returned unchanged.
-func (w *Watch) Explain(err error) error {
+func (w *Watch) Explain(err error, attempts int) error {
 	if err == nil || !w.Fired() {
 		return err
 	}
-	return fmt.Errorf("backup stopped: restic reported no progress for %s, the storage probably stopped answering (limit %s=%d minutes): %w",
-		w.limit, EnvVar, int(w.limit/time.Minute), err)
+	return fmt.Errorf("backup stopped: restic reported no progress for %s in each of %d attempts, the storage probably stopped answering (limit %s=%d minutes): %w",
+		w.limit, attempts, EnvVar, int(w.limit/time.Minute), err)
+}
+
+// RetriedMessage is the note on a backup that succeeded after a stall.
+func RetriedMessage(attempt int) string {
+	return fmt.Sprintf("Upload hung and was restarted; attempt %d of %d succeeded.", attempt, Attempts)
 }
