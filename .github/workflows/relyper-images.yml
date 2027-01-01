@@ -30,4 +30,4 @@ jobs:
       - name: Build Dockerfile
         run: docker buildx build --load -t relyper-backup:ci .
       - name: Check the bundled tools
-        run: docker run --rm --entrypoint sh relyper-backup:ci -c 'restic version && rclone version && command -v sqlite3 ssh'
+        run: docker run --rm --entrypoint sh relyper-backup:ci -c 'restic version && rclone version && command -v sqlite3 && command -v ssh'
