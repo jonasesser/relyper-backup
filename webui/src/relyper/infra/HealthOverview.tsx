@@ -303,6 +303,26 @@ export const HealthOverview = () => {
             </>
           );
           const to = opLink(f);
+          // A failure with an explanation: plain words, details by link.
+          if (f.hint) {
+            return (
+              <Text
+                key={f.id}
+                color="orange.500"
+                wordBreak="break-word"
+                data-testid="failed-explained"
+              >
+                {f.kind === "prune" ? "Cleanup (prune)" : f.kind} of {f.repo}{" "}
+                did not finish {when(f.time)}. {f.hint}
+                {f.next ? ` Next attempt: ${when(f.next)}.` : ""}{" "}
+                {to && (
+                  <Link to={to} style={{ textDecoration: "underline" }}>
+                    Details
+                  </Link>
+                )}
+              </Text>
+            );
+          }
           return (
             <Text key={f.id} color="red.500" wordBreak="break-word">
               {to ? <Link to={to}>{text}</Link> : text}

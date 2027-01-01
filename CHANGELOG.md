@@ -6,6 +6,20 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
 
 ## Unreleased (based on Backrest v1.14.1)
 
+### Fixed
+
+- One dropped FTP connection no longer fails a whole prune or backup: the
+  image now has rclone 1.76.1 instead of Alpine's 1.75, which kept using
+  the dead connection. rclone 1.76 ignores the IP address in the server's
+  PASV reply; servers that send data from another host need
+  `RCLONE_CONFIG_<REMOTE>_TRUST_PASV_IP=true`.
+- A failed scheduled prune is repeated after 6 hours, 1 day and 3 days
+  instead of waiting for the next regular run, often a month later. The
+  dashboard and the notification say what the failure means, and the
+  dashboard shows the next attempt.
+- The customer portal says so when the notification settings cannot be
+  loaded, instead of showing "Loading…" forever.
+
 ### Added
 
 - Notifications by e-mail with the same `SMTP_*` variables as other Relyper

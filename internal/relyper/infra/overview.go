@@ -23,7 +23,14 @@ type OpSummary struct {
 	Repo    string `json:"repo"`
 	Time    string `json:"time"`
 	Message string `json:"message,omitempty"`
+	// Hint says in plain words what a failure means, where that is known.
+	Hint string `json:"hint,omitempty"`
+	// Next is when the operation runs again.
+	Next string `json:"next,omitempty"`
 }
+
+// PruneFailedHint explains a failed prune.
+const PruneFailedHint = "Old data was not fully removed from the storage yet. Backups keep running."
 
 // Overview is the dashboard health summary.
 type Overview struct {
@@ -110,6 +117,7 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 		// repository fixed (e.g. a forget that failed on a lock and passed on
 		// the retry, a check that passed later) is resolved and does not count.
 		fixed := map[string]bool{}
+		nextPrune := map[string]string{} // by repository
 		_ = s.d.OpLog.Query(oplog.Query{}.SetInstanceID(cfg.Instance).SetReversed(true), func(op *v1.Operation) error {
 			n++
 			kind := opKind(op)
@@ -121,6 +129,10 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 				if op.UnixTimeStartMs >= since || len(o.Running) < 5 {
 					o.Running = append(o.Running, summarize(op))
 				}
+			case v1.OperationStatus_STATUS_PENDING:
+				if kind == "prune" && nextPrune[op.RepoId] == "" {
+					nextPrune[op.RepoId] = fmtTime(time.UnixMilli(op.UnixTimeStartMs))
+				}
 			case v1.OperationStatus_STATUS_ERROR:
 				if fixed[kind+"\x00"+op.PlanId+"\x00"+op.RepoId] {
 					if op.UnixTimeStartMs >= since {
@@ -129,7 +141,16 @@ func (s *Service) Overview(ctx context.Context) (*Overview, error) {
 				} else if op.UnixTimeStartMs >= since {
 					o.FailedCount24h++
 					if len(o.Failed24h) < 5 {
-						o.Failed24h = append(o.Failed24h, summarize(op))
+						sum := summarize(op)
+						if kind == "prune" {
+							sum.Hint = PruneFailedHint
+							// Operations come newest first: this check ran after it.
+							if fixed["check\x00"+op.PlanId+"\x00"+op.RepoId] {
+								sum.Hint += " A repository check since then found no errors."
+							}
+							sum.Next = nextPrune[op.RepoId]
+						}
+						o.Failed24h = append(o.Failed24h, sum)
 					}
 				}
 			case v1.OperationStatus_STATUS_SUCCESS, v1.OperationStatus_STATUS_WARNING:

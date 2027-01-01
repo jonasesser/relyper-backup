@@ -53,6 +53,10 @@ RUN XDG_DATA_HOME=/tmp/deps /out/backrest --install-deps-only && \
     install -m 0755 /tmp/deps/backrest/restic /out/restic
 
 # --- Stage 3: runtime --------------------------------------------------------
+# rclone from its own image: Alpine's 1.75 keeps using a dropped FTP
+# connection, so one dropped connection fails a whole prune (fixed in 1.76).
+FROM rclone/rclone:1.76.1 AS rclone
+
 FROM alpine:${ALPINE_VERSION}
 ARG RELYPER_VERSION=dev
 LABEL org.opencontainers.image.title="Relyper Backup" \
@@ -68,10 +72,11 @@ LABEL org.opencontainers.image.title="Relyper Backup" \
 # Docker guard (Dockerfile.docker-guard), which refuses generic commands.
 # apk upgrade pulls security fixes released after the base image was built.
 RUN apk upgrade --no-cache && \
-    apk add --no-cache tini ca-certificates tzdata bash curl openssh-client rclone sqlite && \
+    apk add --no-cache tini ca-certificates tzdata bash curl openssh-client sqlite && \
     mkdir -p /config /data /cache /tmp /restore && chmod 1777 /tmp
 
 COPY --from=server /out/restic /usr/local/bin/restic
+COPY --from=rclone /usr/local/bin/rclone /usr/local/bin/rclone
 COPY --from=server /out/backrest /backrest
 COPY --from=server /out/docker-entrypoint /docker-entrypoint
 COPY --from=server /out/relyper-healthcheck /usr/local/bin/relyper-healthcheck

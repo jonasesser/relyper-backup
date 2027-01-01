@@ -190,6 +190,8 @@ export type OpSummary = {
   repo: string;
   time: string;
   message?: string;
+  hint?: string; // plain words: what the failure means
+  next?: string; // when it runs again
 };
 
 export type Overview = {

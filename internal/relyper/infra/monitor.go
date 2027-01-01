@@ -51,7 +51,11 @@ func operationMessage(op *v1.Operation, notifySuccess bool) (subject, body strin
 	}
 	switch op.Status {
 	case v1.OperationStatus_STATUS_ERROR:
-		return fmt.Sprintf("Relyper Backup: %s of %s FAILED", kind, where), firstLine(op.DisplayMessage)
+		body := firstLine(op.DisplayMessage)
+		if kind == "prune" {
+			body = PruneFailedHint + " A scheduled prune is repeated automatically.\n\n" + body
+		}
+		return fmt.Sprintf("Relyper Backup: %s of %s FAILED", kind, where), body
 	case v1.OperationStatus_STATUS_WARNING:
 		if kind == "backup" {
 			return fmt.Sprintf("Relyper Backup: backup of %s finished with warnings", where), firstLine(op.DisplayMessage)
