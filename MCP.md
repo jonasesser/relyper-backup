@@ -73,7 +73,7 @@ session (JWT) is never accepted on `/mcp`.
 | `contents:browse` | list_snapshot_files (names only, never file contents) |
 | `repos:manage` | create_repository, update_repository, test_repository_connection, create_sftp_key, scan_sftp_host_keys, test_sftp_connection, trust_sftp_host_key (approval), remove_repository_locks (approval), repair_damaged_packs (approval) |
 | `plans:manage` | set_app_tags, set_no_backup_wanted, pin_snapshot (pin only; unpinning is web UI only), create_app_backup_plan, create_backup_setup, create_backup_plan, update_backup_plan, enable_backup_plan, disable_backup_plan, delete_backup_plan (approval) |
-| `backups:run` | run_backup, run_repository_check, run_repository_stats, cancel_backup_operation, dump_app_databases, run_database_backup, verify_app_databases, run_restore_test |
+| `backups:run` | run_backup, run_repository_check, run_repository_stats, cancel_backup_operation, dump_app_databases, run_database_backup, verify_app_databases, run_restore_test, send_test_notification |
 | `restore` | restore_snapshot (approval), overwrite_existing_files (approval) |
 | `data:delete` | delete_snapshot, prune_repository, modify_retention_policy, delete_repository (all approval) |
 | `infra:manage` | stop_container, restart_container (approval; the Relyper Docker guard must run with `RELYPER_GUARD_LIFECYCLE=1`) |

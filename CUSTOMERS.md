@@ -49,7 +49,7 @@ the operator.
 | `RELYPER_CUSTOMER_ROLE` | `backup_customer` | View role. |
 | `RELYPER_CUSTOMER_ADMIN_ROLE` | `backup_customer_admin` | Admin role. |
 | `RELYPER_TENANT_STALE_HOURS` | `36` | A scheduled plan without a successful backup for this long is "stale". |
-| `RELYPER_SMTP_HOST` | unset (no e-mail) | SMTP server for customer e-mails. |
+| `RELYPER_SMTP_HOST` | unset | SMTP server for e-mails. Without it the `SMTP_*` account is used (`SMTP_HOST`, `SMTP_USER`, …, see `DEPLOYMENT.md`); without both there are no e-mails. |
 | `RELYPER_SMTP_PORT` | `587` (`465` with `tls`) | |
 | `RELYPER_SMTP_TLS` | `starttls` | `starttls`, `tls` or `none` (only for localhost). |
 | `RELYPER_SMTP_USERNAME`, `RELYPER_SMTP_PASSWORD` / `RELYPER_SMTP_PASSWORD_FILE` | – | SMTP login. |
@@ -73,8 +73,8 @@ successful backup for `RELYPER_TENANT_STALE_HOURS` (on, sent once until it
 recovers). Mails are sent from the operation log, so they reflect what
 really happened. They contain plan, times, snapshot and sizes, never
 passwords or storage credentials. If SMTP is not configured, the portal
-says so and nothing is sent. Operator notifications (`RELYPER_NOTIFY_URLS`)
-are separate.
+says so and nothing is sent. Operator notifications (`RELYPER_NOTIFY_EMAIL`,
+`RELYPER_NOTIFY_URLS`) are separate.
 
 ## Own storage
 

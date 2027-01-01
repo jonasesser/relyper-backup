@@ -2,218 +2,34 @@ package portal
 
 import (
 	"context"
-	"crypto/tls"
-	"errors"
 	"fmt"
-	"net"
-	"net/mail"
-	"net/smtp"
-	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	v1 "github.com/garethgeorge/backrest/gen/go/v1"
 	"github.com/garethgeorge/backrest/internal/oplog"
+	"github.com/garethgeorge/backrest/internal/relyper/mailer"
 	"github.com/garethgeorge/backrest/internal/relyper/tenant"
 	"go.uber.org/zap"
 )
 
-// SMTPConfig is read from RELYPER_SMTP_* variables.
-type SMTPConfig struct {
-	Host     string
-	Port     int
-	Username string
-	Password string
-	From     string
-	TLS      string // starttls, tls, none
-}
+// The mail transport lives in package mailer: the same settings serve
+// customer mails and the operator's notifications.
+type (
+	// SMTPConfig is the SMTP account of this server.
+	SMTPConfig = mailer.Config
+	// Mail is one message.
+	Mail = mailer.Mail
+	// Sender delivers mail.
+	Sender = mailer.Sender
+	// SMTPSender sends through an SMTP server.
+	SMTPSender = mailer.SMTPSender
+)
 
-// SMTPConfigFromEnv returns nil when RELYPER_SMTP_HOST is not set.
+// SMTPConfigFromEnv returns nil when no SMTP server is set.
 func SMTPConfigFromEnv(getenv func(string) string) (*SMTPConfig, error) {
-	if getenv == nil {
-		getenv = os.Getenv
-	}
-	host := strings.TrimSpace(getenv("RELYPER_SMTP_HOST"))
-	if host == "" {
-		return nil, nil
-	}
-	c := &SMTPConfig{Host: host, Username: strings.TrimSpace(getenv("RELYPER_SMTP_USERNAME")), Password: getenv("RELYPER_SMTP_PASSWORD"),
-		From: strings.TrimSpace(getenv("RELYPER_SMTP_FROM")), TLS: strings.ToLower(strings.TrimSpace(getenv("RELYPER_SMTP_TLS")))}
-	if f := strings.TrimSpace(getenv("RELYPER_SMTP_PASSWORD_FILE")); f != "" {
-		b, err := os.ReadFile(f)
-		if err != nil {
-			return nil, fmt.Errorf("RELYPER_SMTP_PASSWORD_FILE: %w", err)
-		}
-		c.Password = strings.TrimSpace(string(b))
-	}
-	if c.TLS == "" {
-		c.TLS = "starttls"
-	}
-	switch c.TLS {
-	case "starttls", "tls":
-	case "none":
-		if !isLoopbackHost(host) {
-			return nil, errors.New("RELYPER_SMTP_TLS=none is only allowed for localhost")
-		}
-	default:
-		return nil, errors.New("RELYPER_SMTP_TLS must be starttls, tls or none")
-	}
-	c.Port = 587
-	if c.TLS == "tls" {
-		c.Port = 465
-	}
-	if p := strings.TrimSpace(getenv("RELYPER_SMTP_PORT")); p != "" {
-		n, err := strconv.Atoi(p)
-		if err != nil || n < 1 || n > 65535 {
-			return nil, errors.New("RELYPER_SMTP_PORT must be a port number")
-		}
-		c.Port = n
-	}
-	a, err := mail.ParseAddress(c.From)
-	if err != nil || strings.ContainsAny(c.From, "\r\n") {
-		return nil, errors.New("RELYPER_SMTP_FROM must be an e-mail address")
-	}
-	c.From = a.String()
-	return c, nil
-}
-
-func isLoopbackHost(h string) bool {
-	if h == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(h)
-	return ip != nil && ip.IsLoopback()
-}
-
-// Mail is one message.
-type Mail struct {
-	To      []string
-	Subject string
-	Body    string
-}
-
-// Sender delivers mail.
-type Sender interface {
-	Send(ctx context.Context, m Mail) error
-}
-
-// SMTPSender sends through an SMTP server.
-type SMTPSender struct{ Cfg *SMTPConfig }
-
-func headerSafe(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r < 0x20 || r == 0x7f {
-			return ' '
-		}
-		return r
-	}, s)
-}
-
-// Build returns the RFC 5322 message.
-func (m Mail) Build(from string, now time.Time) []byte {
-	var b strings.Builder
-	b.WriteString("From: " + headerSafe(from) + "\r\n")
-	b.WriteString("To: " + headerSafe(strings.Join(m.To, ", ")) + "\r\n")
-	b.WriteString("Subject: " + mime(headerSafe(m.Subject)) + "\r\n")
-	b.WriteString("Date: " + now.Format(time.RFC1123Z) + "\r\n")
-	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n")
-	b.WriteString("Auto-Submitted: auto-generated\r\n\r\n")
-	body := strings.ReplaceAll(strings.ReplaceAll(m.Body, "\r\n", "\n"), "\n", "\r\n")
-	// Dot-stuffing is done by net/smtp's data writer.
-	b.WriteString(body)
-	if !strings.HasSuffix(body, "\r\n") {
-		b.WriteString("\r\n")
-	}
-	return []byte(b.String())
-}
-
-func mime(s string) string {
-	for _, r := range s {
-		if r > 0x7e {
-			return "=?utf-8?q?" + qEncode(s) + "?="
-		}
-	}
-	return s
-}
-
-func qEncode(s string) string {
-	var b strings.Builder
-	for _, c := range []byte(s) {
-		switch {
-		case c == ' ':
-			b.WriteByte('_')
-		case (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.':
-			b.WriteByte(c)
-		default:
-			fmt.Fprintf(&b, "=%02X", c)
-		}
-	}
-	return b.String()
-}
-
-// Send delivers one message.
-func (s *SMTPSender) Send(ctx context.Context, m Mail) error {
-	c := s.Cfg
-	addr := net.JoinHostPort(c.Host, strconv.Itoa(c.Port))
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	d := &net.Dialer{}
-	var conn net.Conn
-	var err error
-	tlsCfg := &tls.Config{ServerName: c.Host, MinVersion: tls.VersionTLS12}
-	if c.TLS == "tls" {
-		conn, err = (&tls.Dialer{NetDialer: d, Config: tlsCfg}).DialContext(ctx, "tcp", addr)
-	} else {
-		conn, err = d.DialContext(ctx, "tcp", addr)
-	}
-	if err != nil {
-		return fmt.Errorf("connect: %w", err)
-	}
-	if dl, ok := ctx.Deadline(); ok {
-		_ = conn.SetDeadline(dl)
-	}
-	cl, err := smtp.NewClient(conn, c.Host)
-	if err != nil {
-		conn.Close()
-		return fmt.Errorf("smtp: %w", err)
-	}
-	defer cl.Close()
-	if c.TLS == "starttls" {
-		if ok, _ := cl.Extension("STARTTLS"); !ok {
-			return errors.New("server does not offer STARTTLS")
-		}
-		if err := cl.StartTLS(tlsCfg); err != nil {
-			return fmt.Errorf("starttls: %w", err)
-		}
-	}
-	if c.Username != "" {
-		// PlainAuth refuses to send the password without TLS, except to localhost.
-		if err := cl.Auth(smtp.PlainAuth("", c.Username, c.Password, c.Host)); err != nil {
-			return errors.New("authentication failed")
-		}
-	}
-	from, _ := mail.ParseAddress(c.From)
-	if err := cl.Mail(from.Address); err != nil {
-		return fmt.Errorf("mail from: %w", err)
-	}
-	for _, to := range m.To {
-		if err := cl.Rcpt(to); err != nil {
-			return fmt.Errorf("rcpt: %w", err)
-		}
-	}
-	w, err := cl.Data()
-	if err != nil {
-		return fmt.Errorf("data: %w", err)
-	}
-	if _, err := w.Write(m.Build(c.From, time.Now())); err != nil {
-		return fmt.Errorf("data: %w", err)
-	}
-	if err := w.Close(); err != nil {
-		return fmt.Errorf("data: %w", err)
-	}
-	return cl.Quit()
+	return mailer.FromEnv(getenv)
 }
 
 // Notifier mails tenants about their backups. The operation log is the

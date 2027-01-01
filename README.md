@@ -45,7 +45,7 @@ the plain restic CLI, without Relyper Backup.
   completed snapshot really protects, tests database and file restores
   automatically and writes a recovery report (`docker-compose.apps.yml`).
 - **Notifications** when protection gets worse or a restore test fails
-  (ntfy, Telegram, e-mail, Slack, … via `RELYPER_NOTIFY_URLS`).
+  (ntfy, Telegram, e-mail, Slack, … via `RELYPER_NOTIFY_EMAIL` and `RELYPER_NOTIFY_URLS`).
 
 Planned (not built yet): roles for the Backrest pages, an Easypanel
 template, guided production restores. See `ROADMAP.md`.

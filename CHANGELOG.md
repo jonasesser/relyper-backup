@@ -8,6 +8,12 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
 
 ### Added
 
+- Notifications by e-mail with the same `SMTP_*` variables as other Relyper
+  services and `RELYPER_NOTIFY_EMAIL` as recipient. The password needs no
+  encoding, and the account also serves customer e-mails. Infrastructure >
+  Notifications sends a test message and shows the mail server's answer; MCP
+  tool `send_test_notification`. `RELYPER_NOTIFY_URLS` and `RELYPER_SMTP_*`
+  keep working.
 - Live transfer figures for running backups: upload speed, bytes that have
   reached the storage, restic's read speed, elapsed and remaining time. They
   show in the operation details, the plan cards on the dashboard, the

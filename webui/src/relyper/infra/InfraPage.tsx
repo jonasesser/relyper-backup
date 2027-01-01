@@ -42,6 +42,7 @@ import { RestoreTestOverview } from "./RestoreTestOverview";
 import { AddRepoLink } from "./AddRepoLink";
 import { Markdown } from "./Markdown";
 import { StorageUsage } from "./StorageUsage";
+import { Notifications } from "./Notifications";
 import { GuardOutdatedBadge } from "./GuardOutdated";
 import { formatBytes } from "./format";
 import { AppSourceView } from "./AppSource";
@@ -1388,6 +1389,7 @@ export const InfraPage = () => {
           <TabsTrigger value="tests">Restore tests</TabsTrigger>
           <TabsTrigger value="storage">Storage</TabsTrigger>
           <TabsTrigger value="report">Disaster recovery</TabsTrigger>
+          <TabsTrigger value="notifications">Notifications</TabsTrigger>
         </TabsList>
         <TabsContent value="apps">
           <Stack gap={4}>
@@ -1538,6 +1540,9 @@ export const InfraPage = () => {
         </TabsContent>
         <TabsContent value="report">
           {tab === "report" && <ReportSection />}
+        </TabsContent>
+        <TabsContent value="notifications">
+          {tab === "notifications" && <Notifications />}
         </TabsContent>
       </TabsRoot>
     </Box>

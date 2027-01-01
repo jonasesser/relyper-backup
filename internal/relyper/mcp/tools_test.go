@@ -25,7 +25,7 @@ func TestConceptToolsRegistered(t *testing.T) {
 		"list_detected_databases", "get_backup_coverage", "get_disaster_recovery_status",
 		"test_repository_connection", "create_repository", "update_repository", "create_backup_plan", "update_backup_plan",
 		"enable_backup_plan", "disable_backup_plan", "run_backup", "run_database_backup", "run_repository_check",
-		"cancel_backup_operation", "create_backup_recommendations", "validate_backup_configuration", "run_restore_test",
+		"cancel_backup_operation", "create_backup_recommendations", "validate_backup_configuration", "run_restore_test", "send_test_notification",
 		"restore_snapshot", "overwrite_existing_files", "delete_snapshot", "delete_repository", "prune_repository", "modify_retention_policy",
 		"stop_container", "restart_container",
 	}

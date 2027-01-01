@@ -58,13 +58,13 @@ func (s *Service) tick(ctx context.Context) {
 	}
 	s.checkStorage(ctx, cfg, now)
 	s.checkLimits(cfg)
-	if len(s.s.NotifyURLs) > 0 {
+	if s.notifies() {
 		s.checkOverduePlans(cfg, now)
 	}
 	if s.s.VerifyInterval > 0 {
 		s.autoTests(ctx, cfg)
 	}
-	if len(s.s.NotifyURLs) > 0 {
+	if s.notifies() {
 		if cov, err := s.Coverage(ctx); err == nil {
 			for _, a := range cov.Apps {
 				if len(a.Plans) == 0 {

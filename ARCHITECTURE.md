@@ -65,6 +65,7 @@ is planned but not built is marked as such; `ROADMAP.md` tracks it.
 | `internal/relyper/identity` | Sign-in with Relyper Identity (OIDC): `/auth/oidc/*`, PKCE/state/nonce, ID token check (RS256 via JWKS), roles, web UI session tokens; see `IDENTITY.md`. |
 | `internal/relyper/mcpapi` | Wiring into the HTTP server and the `relyper.v1.RelyperMcp` service for the web UI (tokens, approvals, audit). |
 | `internal/relyper/tenant` | Customers (tenants) for backup as a service: store `<data>/relyper/tenants.json`, assignments of plans and repositories, portal gate (tenant claim and customer roles). |
+| `internal/relyper/mailer` | SMTP account (`SMTP_*` or `RELYPER_SMTP_*`) and sender, used by `portal` and `infra`. |
 | `internal/relyper/portal` | Customer portal API `/relyper/portal/api/` (own authentication with portal sessions), operator API `/relyper/tenants/`, SMTP notifications per tenant, own storage, recovery kits and key escrow. See `CUSTOMERS.md` and `docs/CONCEPT-MULTITENANT.md`. |
 | `internal/relyper/livetransfer` | Live figures of a running backup: bytes the storage server has acknowledged on the TCP connections of restic and its helpers (rclone, ssh), read via Linux `sock_diag`; upload and read speed over 10 s, time since data last left. Sent as extra fields of `BackupProgressStatusEntry` with every operation update; unknown (never estimated) where it cannot be measured. |
 | `cmd/relyper-escrow` | Offline tool for the operator's escrow key pair. |

@@ -137,6 +137,8 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case get && route == "restore-tests":
 		o, err := h.Infra.RestoreTestOverview(ctx)
 		respond(w, o, err)
+	case get && route == "notifications":
+		writeJSON(w, http.StatusOK, h.Infra.Notifications())
 	case get && route == "settings":
 		st := h.Infra.Settings()
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -233,8 +235,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusAccepted, map[string]string{"message": "started"})
 	case !get && route == "notify-test":
-		n, failed := h.Infra.SendTestNotification()
-		writeJSON(w, http.StatusOK, map[string]int{"targets": n, "failed": failed})
+		res, err := h.Infra.SendTestNotification(user(r))
+		if errors.Is(err, infra.ErrTooManyNoteTests) {
+			fail(w, http.StatusTooManyRequests, err)
+			return
+		}
+		respond(w, map[string]any{"results": res}, err)
 	default:
 		fail(w, http.StatusNotFound, errors.New("not found"))
 	}
