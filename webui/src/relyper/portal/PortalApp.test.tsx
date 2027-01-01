@@ -215,6 +215,20 @@ describe("PortalApp", () => {
     });
   });
 
+  it("says so when the notification settings cannot be loaded", async () => {
+    localStorage.setItem(portalTokenKey, "t");
+    fetchMock.mockImplementation((url: string, init?: RequestInit) =>
+      String(url).endsWith("api/notifications")
+        ? Promise.reject(new TypeError("fetch failed"))
+        : route(true)(url, init),
+    );
+    renderWithProviders(<PortalApp />);
+    expect(await screen.findByTestId("notify-load-error")).toHaveTextContent(
+      "fetch failed",
+    );
+    expect(screen.getByTestId("plan-acme-web")).toBeInTheDocument();
+  });
+
   it("drops an expired session", async () => {
     localStorage.setItem(portalTokenKey, "old");
     const reload = vi.fn();

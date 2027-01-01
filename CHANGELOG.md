@@ -17,6 +17,8 @@ https://github.com/garethgeorge/backrest/blob/v1.14.1/CHANGELOG.md
   instead of waiting for the next regular run, often a month later. The
   dashboard and the notification say what the failure means, and the
   dashboard shows the next attempt.
+- The customer portal says so when the notification settings cannot be
+  loaded, instead of showing "Loading…" forever.
 
 ### Added
 

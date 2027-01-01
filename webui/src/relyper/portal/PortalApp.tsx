@@ -777,14 +777,25 @@ const Notifications = ({ me }: { me: Me }) => {
   const [events, setEvents] = useState<string[]>([]);
   const [available, setAvailable] = useState(false);
   const [text, setText] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
   useEffect(() => {
-    portalApi.notifications().then((r) => {
-      setN(r.notify);
-      setEvents(r.events);
-      setAvailable(r.available);
-      setText((r.notify.recipients || []).join("\n"));
-    });
+    portalApi
+      .notifications()
+      .then((r) => {
+        setN(r.notify);
+        setEvents(r.events);
+        setAvailable(r.available);
+        setText((r.notify.recipients || []).join("\n"));
+      })
+      .catch((e: any) => setLoadError(e.message));
   }, []);
+  if (loadError) {
+    return (
+      <Text color="red.500" data-testid="notify-load-error">
+        Could not load the notification settings: {loadError}
+      </Text>
+    );
+  }
   if (!n) return <Text>Loading…</Text>;
   const save = async () => {
     try {
