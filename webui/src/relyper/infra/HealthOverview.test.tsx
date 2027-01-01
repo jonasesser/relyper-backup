@@ -49,6 +49,38 @@ const overview: Overview = {
   backups_24h: { success: 3, error: 1 },
 };
 
+describe("HealthOverview with a failed prune", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("explains it and shows the next attempt", async () => {
+    const o: Overview = {
+      ...overview,
+      failed_24h: [
+        {
+          id: 9,
+          kind: "prune",
+          plan: "_system_",
+          repo: "hosteurope",
+          time: "2026-11-28T02:30:00Z",
+          message: 'command "restic prune" failed: exit status 1',
+          hint: "Backups keep running.",
+          next: "2026-11-28T08:30:00Z",
+        },
+      ],
+    };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(new Response(JSON.stringify(o))),
+    );
+    renderWithProviders(<HealthOverview />);
+    const line = await screen.findByTestId("failed-explained");
+    expect(line).toHaveTextContent("Cleanup (prune) of hosteurope");
+    expect(line).toHaveTextContent("Backups keep running.");
+    expect(line).toHaveTextContent("Next attempt:");
+    expect(line).not.toHaveTextContent("exit status");
+  });
+});
+
 describe("HealthOverview", () => {
   beforeEach(() => {
     vi.stubGlobal(

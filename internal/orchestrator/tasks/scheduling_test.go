@@ -66,6 +66,18 @@ func TestScheduling(t *testing.T) {
 					},
 				},
 			},
+			{
+				Id:   "repo-monthly", // relyper: prune retries
+				Guid: cryptoutil.MustRandomID(cryptoutil.DefaultIDBits),
+				PrunePolicy: &v1.PrunePolicy{
+					Schedule: &v1.Schedule{
+						Schedule: &v1.Schedule_MaxFrequencyDays{
+							MaxFrequencyDays: 30,
+						},
+						Clock: v1.Schedule_CLOCK_LAST_RUN_TIME,
+					},
+				},
+			},
 		},
 		Plans: []*v1.Plan{
 			{
@@ -136,6 +148,7 @@ func TestScheduling(t *testing.T) {
 	repo1 := config.FindRepo(cfg, "repo1")
 	repoAbsolute := config.FindRepo(cfg, "repo-absolute")
 	repoRelative := config.FindRepo(cfg, "repo-relative")
+	repoMonthly := config.FindRepo(cfg, "repo-monthly") // relyper
 	if repoAbsolute == nil || repoRelative == nil || repo1 == nil {
 		t.Fatalf("test config declaration error")
 	}
@@ -357,6 +370,56 @@ func TestScheduling(t *testing.T) {
 				},
 			},
 			wantTime: now.Add(time.Hour),
+		},
+		{
+			name: "prune repeated after a failure", // relyper
+			task: NewPruneTask(repoMonthly, "_system_", false),
+			ops: []*v1.Operation{
+				{
+					InstanceId: "instance1",
+					RepoId:     "repo-monthly",
+					RepoGuid:   repoMonthly.Guid,
+					PlanId:     "_system_",
+					Status:     v1.OperationStatus_STATUS_ERROR,
+					Op: &v1.Operation_OperationPrune{
+						OperationPrune: &v1.OperationPrune{},
+					},
+					UnixTimeStartMs: 1000,
+					UnixTimeEndMs:   now.UnixMilli(),
+				},
+			},
+			wantTime: time.UnixMilli(now.UnixMilli()).Add(6 * time.Hour),
+		},
+		{
+			name: "prune not repeated after a later success", // relyper
+			task: NewPruneTask(repoMonthly, "_system_", false),
+			ops: []*v1.Operation{
+				{
+					InstanceId: "instance1",
+					RepoId:     "repo-monthly",
+					RepoGuid:   repoMonthly.Guid,
+					PlanId:     "_system_",
+					Status:     v1.OperationStatus_STATUS_ERROR,
+					Op: &v1.Operation_OperationPrune{
+						OperationPrune: &v1.OperationPrune{},
+					},
+					UnixTimeStartMs: 1000,
+					UnixTimeEndMs:   now.Add(-time.Hour).UnixMilli(),
+				},
+				{
+					InstanceId: "instance1",
+					RepoId:     "repo-monthly",
+					RepoGuid:   repoMonthly.Guid,
+					PlanId:     "_system_",
+					Status:     v1.OperationStatus_STATUS_SUCCESS,
+					Op: &v1.Operation_OperationPrune{
+						OperationPrune: &v1.OperationPrune{},
+					},
+					UnixTimeStartMs: 2000,
+					UnixTimeEndMs:   now.UnixMilli(),
+				},
+			},
+			wantTime: now.Add(30 * 24 * time.Hour),
 		},
 		{
 			name: "prune schedule relative no backup yet",

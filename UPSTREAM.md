@@ -89,6 +89,7 @@ Keep this list current; it is the merge checklist.
 | `internal/orchestrator/tasks/taskbackup.go` | `quota.Check` before the start hooks: a backup into a repository whose storage limit is reached (and set to stop backups) fails (`internal/relyper/quota`, limits in `internal/relyper/infra/limits.go`) | #90 |
 | `internal/orchestrator/tasks/taskbackup.go` | `stallwatch.Start` around `repo.Backup`: when restic reports no progress for `RELYPER_BACKUP_STALL_MINUTES` the backup is cancelled and started again, 3 attempts in all (`internal/relyper/stallwatch`); bytes sent to the storage count as progress | #127, #128, #130 |
 | `internal/orchestrator/tasks/taskbackup.go` | live transfer meter (`internal/relyper/livetransfer`) attached to the restic process; fills the Relyper fields of every status entry | #130 |
+| `internal/orchestrator/tasks/taskprune.go` | `pruneretry.Next` in `Next`: a failed scheduled prune is repeated after 6 hours, 1 day and 3 days (`internal/relyper/pruneretry`) | #137 |
 | `proto/v1/restic.proto` (+ generated code) | `BackupProgressStatusEntry` fields 1001–1006: elapsed/remaining seconds, read speed, bytes sent, upload speed, seconds without upload | #130 |
 | `pkg/restic/outputs.go`, `pkg/restic/outputs_test.go` | `BackupProgressEntry` parses `seconds_elapsed` and `seconds_remaining` | #130 |
 | `pkg/restic/restic.go` (`runCommandWithProgress`) | `relyperRun` instead of `cmd.Run()`: calls the start hook of the context with the restic pid (`pkg/restic/relyper_starthook.go`) | #130 |

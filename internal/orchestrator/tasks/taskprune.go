@@ -9,6 +9,7 @@ import (
 	v1 "github.com/garethgeorge/backrest/gen/go/v1"
 	"github.com/garethgeorge/backrest/internal/oplog"
 	"github.com/garethgeorge/backrest/internal/protoutil"
+	"github.com/garethgeorge/backrest/internal/relyper/pruneretry" // relyper: repeat a failed prune
 	"go.uber.org/zap"
 )
 
@@ -55,6 +56,8 @@ func (t *PruneTask) Next(now time.Time, runner TaskRunner) (ScheduledTask, error
 
 	var lastRan time.Time
 	var foundBackup bool
+	var failures int // relyper: failed prunes in a row, newest first
+	var lastFailure time.Time
 	if err := runner.QueryOperations(oplog.Query{}.
 		SetInstanceID(runner.InstanceID()). // note: this means that prune tasks run by remote instances are ignored.
 		SetRepoGUID(repo.GetGuid()).
@@ -63,10 +66,23 @@ func (t *PruneTask) Next(now time.Time, runner TaskRunner) (ScheduledTask, error
 			return nil
 		}
 		if _, ok := op.Op.(*v1.Operation_OperationPrune); ok && op.UnixTimeEndMs != 0 {
-			lastRan = time.Unix(0, op.UnixTimeEndMs*int64(time.Millisecond))
-			return oplog.ErrStopIteration
+			ended := time.Unix(0, op.UnixTimeEndMs*int64(time.Millisecond))
+			if lastRan.IsZero() {
+				lastRan = ended
+			}
+			// relyper: look further back only to count failures in a row.
+			if op.Status != v1.OperationStatus_STATUS_ERROR {
+				return oplog.ErrStopIteration
+			}
+			if failures == 0 {
+				lastFailure = ended
+			}
+			if failures++; failures >= pruneretry.MaxFailures {
+				return oplog.ErrStopIteration
+			}
+			return nil
 		}
-		if _, ok := op.Op.(*v1.Operation_OperationBackup); ok {
+		if _, ok := op.Op.(*v1.Operation_OperationBackup); ok && lastRan.IsZero() {
 			foundBackup = true
 		}
 		return nil
@@ -82,6 +98,8 @@ func (t *PruneTask) Next(now time.Time, runner TaskRunner) (ScheduledTask, error
 	} else if err != nil {
 		return NeverScheduledTask, fmt.Errorf("resolve schedule: %w", err)
 	}
+
+	runAt = pruneretry.Next(runAt, lastFailure, failures, now) // relyper
 
 	return ScheduledTask{
 		RunAt: runAt,
