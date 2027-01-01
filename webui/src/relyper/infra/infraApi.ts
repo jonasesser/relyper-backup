@@ -389,6 +389,22 @@ export type Results = {
   next_file_test?: NextTest | null;
 };
 
+// Where the operator's notifications go (no secrets).
+export type NotificationStatus = {
+  emails: string[];
+  mail_server?: string;
+  from?: string;
+  mail_error?: string;
+  other_targets: number;
+  success_too: boolean;
+};
+
+export type NotificationResult = {
+  target: string;
+  ok: boolean;
+  error?: string;
+};
+
 const url = (path: string) =>
   new URL(
     "relyper/infra/" + path,
@@ -679,6 +695,9 @@ export const infraApi = {
       "locks/remove",
       { repo, token },
     ),
+  notifications: () => call<NotificationStatus>("notifications"),
+  testNotifications: () =>
+    call<{ results: NotificationResult[] }>("notify-test", {}),
   // relyper #114: check that a password opens the repository.
   repoKeyCheck: (repo: string) =>
     call<{ repo: string; last_check: KeyCheck | null }>(

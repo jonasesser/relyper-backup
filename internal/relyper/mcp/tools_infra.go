@@ -329,6 +329,21 @@ func registerInfraTools(r *registrar) {
 			}
 			return &BackgroundOut{Message: "Restore test started. Check get_verification_results with plan_id shortly."}, nil
 		})
+	addTool(r, run("send_test_notification", "Send test notification", "Sends a test message to the operator's configured notification targets (RELYPER_NOTIFY_EMAIL, RELYPER_NOTIFY_URLS) and returns the result per target, with the mail server's answer if it fails. Recipients cannot be chosen. At most 10 per hour."),
+		func(ctx context.Context, c caller, _ struct{}) (*NotificationTestOut, error) {
+			st := inf.Notifications()
+			res, err := inf.SendTestNotification(c.actor())
+			if err != nil {
+				return nil, err
+			}
+			return &NotificationTestOut{Settings: st, Results: res}, nil
+		})
+}
+
+// NotificationTestOut is the result of send_test_notification.
+type NotificationTestOut struct {
+	Settings infra.NotificationStatus   `json:"settings"`
+	Results  []infra.NotificationResult `json:"results"`
 }
 
 func humanBytes(n int64) string {

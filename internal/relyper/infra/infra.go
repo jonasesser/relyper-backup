@@ -34,6 +34,7 @@ import (
 	"github.com/garethgeorge/backrest/internal/relyper/dbdump"
 	"github.com/garethgeorge/backrest/internal/relyper/discovery"
 	"github.com/garethgeorge/backrest/internal/relyper/docker"
+	"github.com/garethgeorge/backrest/internal/relyper/mailer"
 	"github.com/garethgeorge/backrest/pkg/restic"
 	"go.uber.org/zap"
 )
@@ -50,10 +51,15 @@ type Deps struct {
 
 // Settings come from environment variables.
 type Settings struct {
-	DumpDir           string
-	CoverageMaxAge    time.Duration
-	VerifyInterval    time.Duration // 0 = no periodic verification
-	NotifyURLs        []string
+	DumpDir        string
+	CoverageMaxAge time.Duration
+	VerifyInterval time.Duration // 0 = no periodic verification
+	NotifyURLs     []string
+	// NotifyEmails get the same messages by e-mail (RELYPER_NOTIFY_EMAIL)
+	// through the SMTP account Mail. MailError says why that does not work.
+	NotifyEmails      []string
+	Mail              *mailer.Config
+	MailError         string
 	DumpCommand       string
 	PathMap           []discovery.PathMapping
 	DockerEndpoint    string
@@ -94,6 +100,7 @@ func SettingsFromEnv(dataDir string) Settings {
 		}
 	}
 	s.NotifyURLs = strings.Fields(os.Getenv("RELYPER_NOTIFY_URLS"))
+	s.mailFromEnv()
 	s.NotifySuccess, _ = strconv.ParseBool(os.Getenv("RELYPER_NOTIFY_SUCCESS"))
 	if n, err := strconv.Atoi(os.Getenv("RELYPER_LOW_STORAGE_PERCENT")); err == nil && n >= 0 && n < 100 {
 		s.LowStoragePercent = n
@@ -129,6 +136,10 @@ type Service struct {
 	lastNote map[string]time.Time
 	notified map[string]string // app ID -> coverage state last notified
 	storage  map[string]StorageInfo
+	// mail sends the operator's e-mails; nil without NotifyEmails or SMTP.
+	mail mailer.Sender
+	// noteTests are the times of recent test notifications.
+	noteTests []time.Time
 	// keyAttempts are the times of recent key checks per repository (#114).
 	keyAttempts map[string][]time.Time
 	// keyCheck runs the password test; tests replace it.
@@ -144,6 +155,9 @@ func New(d Deps, s Settings) (*Service, error) {
 	}
 	svc := &Service{d: d, s: s, store: st, busy: map[string]bool{}, runs: map[string]*TestRun{}, lastNote: map[string]time.Time{}, notified: map[string]string{}, storage: map[string]StorageInfo{}}
 	svc.started = time.Now()
+	if s.Mail != nil && len(s.NotifyEmails) > 0 {
+		svc.mail = &mailer.SMTPSender{Cfg: s.Mail}
+	}
 	svc.loadInterrupted() // relyper #97
 	if c, err := docker.New(s.DockerEndpoint); err == nil {
 		svc.docker = c

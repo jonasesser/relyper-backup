@@ -84,7 +84,7 @@ func humanSize(n int64) string {
 
 // watchOperations notifies about finished operations as they finish.
 func (s *Service) watchOperations(ctx context.Context) {
-	if s.d.OpLog == nil || len(s.s.NotifyURLs) == 0 {
+	if s.d.OpLog == nil || !s.notifies() {
 		return
 	}
 	sent := map[int64]bool{}

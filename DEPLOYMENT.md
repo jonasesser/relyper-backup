@@ -123,6 +123,9 @@ configurations and documentation keep working.
 | `RELYPER_BACKUP_STALL_MINUTES` | `5` | When restic reports no progress for that many minutes (the storage stopped answering), the backup is stopped and started again, 3 attempts in all; then it fails. Without this a hung upload waits forever and every later operation waits behind it. `0` turns the watch off. |
 | `RELYPER_COVERAGE_MAX_AGE_HOURS` | `48` | A snapshot older than this counts as stale. |
 | `RELYPER_VERIFY_INTERVAL_DAYS` | `7` | Automatic restore tests: file tests every that many days, database tests for every new snapshot and at least that often; `0` turns them off. |
+| `RELYPER_NOTIFY_EMAIL` | unset | Your address (or several, separated by commas) for notifications by e-mail. Needs the SMTP account below. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` | unset | SMTP account, with the same names as other Relyper services. Port default `587` with STARTTLS; `SMTP_SECURE=true` or port `465` uses TLS from the start. `SMTP_FROM` defaults to `SMTP_USER`. Also used for customer e-mails (`CUSTOMERS.md`). |
+| `SMTP_TLS_REJECT_UNAUTHORIZED` | `true` | `false` accepts any certificate of the mail server. Only for an internal mail server. |
 | `RELYPER_NOTIFY_URLS` | unset | Notification targets as [shoutrrr URLs](https://shoutrrr.nickfedor.com/), separated by spaces. |
 | `RELYPER_NOTIFY_SUCCESS` | `false` | Also notify about successful backups. |
 | `RELYPER_LOW_STORAGE_PERCENT` | `10` | Notify when the backup storage has less free space (0 = off). |
@@ -529,7 +532,28 @@ when it is connected to the raw socket or another proxy.
 
 ### Notifications
 
-Set `RELYPER_NOTIFY_URLS` to one or more
+For e-mail, set `RELYPER_NOTIFY_EMAIL` to your address and the SMTP account:
+
+```
+RELYPER_NOTIFY_EMAIL=you@example.com
+SMTP_HOST=mail.example.com
+SMTP_PORT=587
+SMTP_SECURE=false
+SMTP_USER=noreply@example.com
+SMTP_PASS=<password>
+SMTP_FROM=noreply@example.com
+```
+
+The password is used as it is, special characters need no encoding. The
+connection must be encrypted: without STARTTLS or TLS nothing is sent. If
+`RELYPER_SMTP_HOST` is set, the `RELYPER_SMTP_*` account (`CUSTOMERS.md`) is
+used instead; the two sets are never mixed.
+
+**Infrastructure → Notifications** shows the recipients and the mail server
+and sends a test message. If it fails, the mail server's answer is shown.
+The MCP tool `send_test_notification` does the same.
+
+For other services, set `RELYPER_NOTIFY_URLS` to one or more
 [shoutrrr](https://shoutrrr.nickfedor.com/) URLs, separated by spaces, for
 example `ntfy://ntfy.sh/<topic>`, `telegram://<token>@telegram?chats=<id>`
 or `smtp://user:pass@host:587/?from=a@example.com&to=b@example.com`.

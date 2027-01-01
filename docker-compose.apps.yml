@@ -48,6 +48,13 @@ services:
       # Host paths that are mounted at a different path inside this
       # container, as host=container pairs separated by commas.
       RELYPER_HOST_PATH_MAP: /srv=/sources/srv
+      # Optional: e-mails when a backup or a test fails.
+      # RELYPER_NOTIFY_EMAIL: you@example.com
+      # SMTP_HOST: mail.example.com
+      # SMTP_PORT: "587"
+      # SMTP_USER: noreply@example.com
+      # SMTP_PASS: ${SMTP_PASS}
+      # SMTP_FROM: noreply@example.com
       # Optional: notifications when protection gets worse or a test fails
       # (shoutrrr URLs, separated by spaces), e.g. ntfy, Telegram, e-mail.
       # RELYPER_NOTIFY_URLS: "ntfy://ntfy.sh/my-backup-topic"

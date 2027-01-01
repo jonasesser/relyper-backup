@@ -252,7 +252,7 @@ const Setup = ({ status }: { status?: Record<string, any> }) => {
       {row(
         !!status.email,
         "E-mail notifications",
-        status.emailError || "set RELYPER_SMTP_*",
+        status.emailError || "set SMTP_* or RELYPER_SMTP_*",
       )}
       {row(
         !!status.escrow,
