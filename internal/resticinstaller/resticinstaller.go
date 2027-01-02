@@ -10,7 +10,7 @@ var (
 )
 
 var (
-	RequiredResticVersion = "0.20.0" // relyper: 0.20.0 has restore security fixes
+	RequiredResticVersion = "0.20.0"
 
 	requiredVersionSemver = mustParseSemVer(RequiredResticVersion)
 
